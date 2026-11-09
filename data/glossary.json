@@ -1,0 +1,50 @@
+[
+  {
+    "term_en": "Rheumatoid arthritis",
+    "term_ar": "التهاب المفاصل الروماتويدي",
+    "aliases": ["RA", "روماتويد"],
+    "definition_en": "A long-term autoimmune disease in which the immune system attacks the lining of the joints, causing pain, swelling and stiffness, often in the small joints of both hands and feet.",
+    "definition_ar": "مرض مناعي ذاتي مزمن يهاجم فيه جهاز المناعة بطانة المفاصل، مما يسبب ألماً وتورماً وتيبساً، غالباً في المفاصل الصغيرة في اليدين والقدمين على الجانبين.",
+    "source": "MedlinePlus"
+  },
+  {
+    "term_en": "Anti-CCP antibody",
+    "term_ar": "الأجسام المضادة لـ CCP",
+    "aliases": ["anti-ccp", "ACPA", "anti cyclic citrullinated peptide"],
+    "definition_en": "A blood test for antibodies that are quite specific for rheumatoid arthritis. A positive result supports the diagnosis and may indicate a higher chance of joint damage.",
+    "definition_ar": "تحليل دم يكشف أجساماً مضادة مرتبطة بشكل كبير بالتهاب المفاصل الروماتويدي. النتيجة الإيجابية تدعم التشخيص وقد تشير لاحتمال أعلى لتلف المفاصل.",
+    "source": "MedlinePlus"
+  },
+  {
+    "term_en": "Rheumatoid factor",
+    "term_ar": "عامل الروماتويد",
+    "aliases": ["RF"],
+    "definition_en": "An antibody measured in the blood. It is often raised in rheumatoid arthritis but can also be positive in other conditions and in some healthy people.",
+    "definition_ar": "جسم مضاد يُقاس في الدم. يرتفع غالباً في الروماتويد لكنه قد يكون إيجابياً في أمراض أخرى وعند بعض الأصحاء.",
+    "source": "MedlinePlus"
+  },
+  {
+    "term_en": "Erythrocyte sedimentation rate",
+    "term_ar": "سرعة الترسيب",
+    "aliases": ["ESR", "sed rate"],
+    "definition_en": "A blood test that indirectly measures inflammation in the body. It is not specific to any one disease.",
+    "definition_ar": "تحليل دم يقيس الالتهاب في الجسم بشكل غير مباشر، ولا يخص مرضاً معيناً.",
+    "source": "MedlinePlus"
+  },
+  {
+    "term_en": "C-reactive protein",
+    "term_ar": "البروتين المتفاعل C",
+    "aliases": ["CRP"],
+    "definition_en": "A protein made by the liver that rises when there is inflammation. Doctors use it to track inflammation over time.",
+    "definition_ar": "بروتين يصنعه الكبد ويرتفع عند وجود التهاب، ويستخدمه الأطباء لمتابعة الالتهاب مع الوقت.",
+    "source": "MedlinePlus"
+  },
+  {
+    "term_en": "DMARD",
+    "term_ar": "الأدوية المعدلة لسير المرض",
+    "aliases": ["disease-modifying antirheumatic drug", "methotrexate"],
+    "definition_en": "Medicines that slow the underlying disease process in conditions like rheumatoid arthritis, rather than only relieving symptoms. Methotrexate is a common example.",
+    "definition_ar": "أدوية تبطئ تطور المرض نفسه في أمراض مثل الروماتويد، وليس فقط تخفيف الأعراض. الميثوتريكسات مثال شائع.",
+    "source": "American College of Rheumatology"
+  }
+]
