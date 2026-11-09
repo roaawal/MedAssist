@@ -56,8 +56,7 @@ if user.role == Role.patient:
     links = [
         ("pages/1_General_Chat.py", "general_chat", "💬"), ("pages/2_RA_Specialist.py", "ra_chat", "🦴"),
         ("pages/3_Profile.py", "profile", "📋"), ("pages/4_Documents.py", "uploads", "📁"),
-        ("pages/5_Doctor_Report.py", "report", "📝"), ("pages/6_Glossary.py", "glossary", "📖"),
-        ("pages/7_Hospitals.py", "hospitals", "🏥"),
+        ("pages/5_Doctor_Report.py", "report", "📝"), ("pages/7_Hospitals.py", "hospitals", "🏥"),
     ]
     for i, (page, key, icon) in enumerate(links):
         with cols[i % 3]:
@@ -66,4 +65,3 @@ else:
     if user.role == Role.admin:
         st.page_link("pages/9_Knowledge_Base.py", label=t("knowledge_base", lang), icon="🗂️")
     st.page_link("pages/8_Doctor_Portal.py", label=t("doctor_portal", lang), icon="🩺")
-    st.page_link("pages/6_Glossary.py", label=t("glossary", lang), icon="📖")

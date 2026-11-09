@@ -19,7 +19,7 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | Text extraction and LLM lab-value extraction | ✅ stage 1 | `documents/processing.py` |
 | OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
 | Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
-| Medical glossary (curated bilingual + AI fallback) | ✅ | `tools/glossary.py`, `data/glossary.json` |
+| Medical glossary (curated bilingual), used inside chat answers to explain terms | ✅ | `tools/glossary.py`, `data/glossary.json` |
 | Nearby hospitals (OpenStreetMap; Azure Maps later) | ✅ | `tools/hospitals.py` |
 | Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |
 | Doctor portal: assigned patients only, audit log | ✅ | `pages/8_Doctor_Portal.py`, `auth.can_access_patient` |
@@ -99,7 +99,7 @@ Download the PDFs into `data/knowledge/ra/`, describe them in `sources.json`, th
 
 ```
 app.py                     Streamlit login / home
-pages/                     General chat, RA chat, profile, documents, report, glossary, hospitals, doctor portal
+pages/                     General chat, RA chat, profile, documents, report, hospitals, doctor portal, knowledge base
 src/medassist/
   config.py                Settings (.env)
   db/                      SQLAlchemy models, session, repository
