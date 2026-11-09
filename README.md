@@ -1,0 +1,237 @@
+# MedAssist — bilingual AI healthcare assistant (prototype)
+
+Streamlit + LangGraph prototype for patients and doctors. It speaks English, Modern Standard Arabic and
+Egyptian Arabic, and is built to move to Microsoft Azure later.
+
+> ⚠️ Prototype for research and education. It does not diagnose or prescribe. Before it handles real
+> patient data it needs a clinical-safety review, a privacy/regulatory review, and evaluated knowledge sources.
+
+## Features
+
+| Area | Status | Where |
+|---|---|---|
+| Patient accounts, unique IDs (`PT-XXXXXXXX`), profiles, medical history | ✅ | `db/models.py`, `pages/3_Profile.py` |
+| General Medical Chat: follow-up questions, KB + trusted-web RAG, citations, specialist suggestion | ✅ | `graphs/chat.py` (`mode="general"`) |
+| RA Specialist Chat: RA knowledge base, labs-aware, guideline-first | ✅ | `graphs/chat.py` (`mode="ra"`) |
+| Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
+| Emergency escalation (rule-based, EN/AR/Egyptian, checked before any LLM call) | ✅ | `safety.py` |
+| Uploads (labs, documents, X-ray/MRI/ultrasound) → local disk or Azure Blob | ✅ | `documents/storage.py` |
+| Text extraction and LLM lab-value extraction | ✅ stage 1 | `documents/processing.py` |
+| OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
+| Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
+| Medical glossary (curated bilingual + AI fallback) | ✅ | `tools/glossary.py`, `data/glossary.json` |
+| Nearby hospitals (OpenStreetMap; Azure Maps later) | ✅ | `tools/hospitals.py` |
+| Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |
+| Doctor portal: assigned patients only, audit log | ✅ | `pages/8_Doctor_Portal.py`, `auth.can_access_patient` |
+| Langfuse tracing (session = conversation, user = patient code) | ✅ | `observability.py` |
+| Azure AI Search: hybrid + semantic ranker, filterable provenance fields | ✅ | `rag/azure_search.py` |
+| Azure Application Insights (no message text or identifiers) | ✅ | `observability.py` |
+| Entra ID / managed identity for all Azure services (keys optional) | ✅ | `azure_auth.py` |
+
+## Chat graph
+
+```
+START → screen ─┬─(emergency)→ emergency ──────────────────────────────────┐
+                └─→ load_context → rewrite_query → retrieve → generate ────┴→ persist → END
+```
+
+- **screen**: detects the language/dialect and runs the emergency regex screen, with no network calls.
+- **load_context**: loads the profile, history, long-term memories, recent messages and extracted documents.
+- **rewrite_query**: turns the question into a standalone English query, so Arabic questions can search English sources.
+- **retrieve**: searches the knowledge base. General chat also searches trusted websites; RA chat only does when its knowledge base returns little.
+- **generate**: applies the safety prompt, mode prompt, language instruction and cited context. It adds an RA-specialist hint when the message shows RA cues.
+- **persist**: saves both messages with their citations and flags, then extracts long-term memory facts (best-effort).
+
+## Quick start
+
+```bash
+python -m venv .venv && .venv\Scripts\activate        # Windows
+pip install -r requirements.txt
+copy .env.example .env                                 # fill in LLM keys
+docker compose up -d db                                # optional: Postgres (otherwise SQLite)
+python scripts/init_db.py
+python scripts/seed_demo.py                            # demo patient, doctor, admin → .demo_credentials
+python scripts/kb_refresh.py --all                     # fetch + index the RA knowledge base (a few minutes)
+python scripts/kb_review.py list                       # then approve 'verify' sources (or use the admin page)
+python scripts/ingest.py ra general                    # optional: manually downloaded files in data/knowledge/
+streamlit run app.py
+```
+
+`streamlit run app.py` does **not** run ingestion. Run `kb_refresh.py` on a daily schedule, or use
+**Knowledge Base (Admin)** in the app (sign in as `admin@demo.test`).
+
+Tests (no API keys or network needed: the LLM, the websites and the vector store are faked): `pytest`
+
+## RA knowledge base (curated sources)
+
+The registry is [data/sources/ra_sources.csv](data/sources/ra_sources.csv), generated from the team's `RA.xlsx`.
+Its `reuse_initial_guess` column decides how each source is handled:
+
+| Sheet value | Policy | What happens |
+|---|---|---|
+| `likely-yes` (US government: NIAMS, MedlinePlus, CDC, DailyMed) | `ingest` | Fetched, versioned, indexed automatically |
+| `verify` (NHS, WHO, NICE) | `ingest_after_review` | Fetched and stored as *pending*; indexed only after a reviewer approves |
+| `link-out` (Mayo, ACR patient page, Arthritis Foundation, Versus Arthritis) | `link_only` | Text is never stored; the link is checked and shown under "Further reading" |
+
+```
+registry CSV → fetch (robots.txt, 2 s/host, ETag/If-Modified-Since)
+             → extract (trafilatura → Markdown with headings | PDF | DailyMed SPL XML via REST API)
+             → change detection (SHA-256 of text) → new version, raw original preserved, old version kept
+             → review gate → chunk per section + topic tag → vector store (Chroma | Azure AI Search)
+```
+
+- **Chunk metadata**: specialty, topic (symptoms, lab_tests, medications, medication_safety…), section,
+  source code, publisher, title, URL, doc type, audience, language, publication date, last crawl date, version.
+- **Retrieval**: vector search, then a small boost for guidelines and labels and a limit of 2 chunks per URL
+  (on Azure, swap in the AI Search semantic ranker). Glossary definitions for terms in the question are added to the prompt.
+- **Refresh intervals** (`refresh_days`): 7 days for guidelines and drug labels, 30 for patient pages and lab tests.
+  Unchanged pages cost one conditional request.
+- **DailyMed**: the brand in the sheet title wins (e.g. "(Humira)"), otherwise tablets. Set `pinned_setid` to pin
+  a specific label. When the label changes, the previous one is retired and un-indexed.
+- **Sub-pages**: `follow_pattern` + `max_pages` (used for the NHS sub-pages and the MedlinePlus lab-test index).
+
+Results of the live run on 2026-11-08: 20 pages live, 10 pending review, 5 link-only sources OK.
+Not crawlable automatically (disabled in the CSV; add them manually if the licence allows):
+S013 ACR 2021 guideline and S014 EULAR 2022 (the publishers block bots), and S015 StatPearls (NCBI serves a CAPTCHA).
+Download the PDFs into `data/knowledge/ra/`, describe them in `sources.json`, then run `python scripts/ingest.py ra`.
+
+## Project layout
+
+```
+app.py                     Streamlit login / home
+pages/                     General chat, RA chat, profile, documents, report, glossary, hospitals, doctor portal
+src/medassist/
+  config.py                Settings (.env)
+  db/                      SQLAlchemy models, session, repository
+  auth.py                  Password hashing, roles, can_access_patient()
+  i18n.py                  EN / AR / Egyptian detection, UI strings
+  safety.py                Emergency screen, RA cues, safety system prompt
+  llm.py                   Azure OpenAI / OpenAI / Anthropic factories
+  rag/                     Vector store (Chroma | Azure AI Search), ingestion, retrieval
+  tools/                   Web search, glossary, hospitals
+  graphs/                  LangGraph consultation graph + prompts
+  documents/               Storage + staged processing
+  reports/                 Doctor-preparation report
+  observability.py         Langfuse
+data/knowledge/{general,ra}/   Curated sources + sources.json citation metadata
+```
+
+## Azure services
+
+| Service | Used for | Settings | Local fallback |
+|---|---|---|---|
+| **Azure OpenAI** | Chat model + embeddings | `AZURE_OPENAI_*` | OpenAI / Anthropic |
+| **Azure AI Search** | Knowledge-base retrieval | `VECTOR_BACKEND=azure_search`, `AZURE_SEARCH_*` | Chroma |
+| **Azure Blob Storage** | Patient uploads (`patient-documents`) and preserved source originals (`knowledge-sources`) | `STORAGE_BACKEND=azure_blob`, `AZURE_STORAGE_*` | `.uploads/` folder |
+| **Azure AI Document Intelligence** | OCR + layout for uploads (scanned labs, photos, Arabic) and guideline PDFs | `AZURE_DOCINTEL_*` | pypdf + Tesseract |
+| **Application Insights** | Requests, dependencies, exceptions, custom events | `APPLICATIONINSIGHTS_CONNECTION_STRING` | off |
+
+**Authentication.** Each service uses its key when set. With `AZURE_USE_ENTRA_ID=true` and the key left empty, the app signs in with
+Microsoft Entra ID (`DefaultAzureCredential`): a managed identity in Azure, `az login` on your machine. Roles the identity needs:
+
+| Resource | Role |
+|---|---|
+| Azure OpenAI | Cognitive Services OpenAI User |
+| AI Search | Search Index Data Contributor + Search Service Contributor (to create the index) |
+| Storage account | Storage Blob Data Contributor |
+| Document Intelligence | Cognitive Services User |
+
+**AI Search index** (`medassist-ra-kb`, `medassist-general-kb`) is created automatically on the first indexed refresh. Its size
+comes from your embeddings deployment. Chunks are found by combined keyword and vector search, then reordered by the semantic ranker
+(`AZURE_SEARCH_SEMANTIC_RANKER=true`; the ranker needs the Basic tier or higher, so set false on the Free tier). `topic`, `specialty`,
+`source_code`, `doc_type`, `audience` and `language` are filterable fields, e.g. `topic eq 'medication_safety'`.
+If you change the embeddings deployment, delete the index and run `python scripts/kb_refresh.py --all` again.
+
+**Document Intelligence** (`prebuilt-layout`, Markdown output) keeps headings and tables, which helps lab-value extraction and chunking.
+If the service fails, local extraction is used instead, so an upload is never lost. Unchanged guideline PDFs are recognised by their file
+hash and not re-analysed, so the weekly refresh doesn't pay to re-read the same PDF.
+
+`DOCINTEL_KEY_VALUE_PAIRS=true` turns on the layout model's `keyValuePairs` add-on. This replaces the retired General Document
+model. It adds label → value fields such as "Collection date: 2026-10-02" or "Requested by: Dr …". The fields are:
+
+- shown as a table on the patient's Documents page and in the Doctor Portal;
+- passed to lab extraction so results get the right date;
+- saved only in that patient's document record.
+
+They often hold names and dates, so they never go into telemetry: `document_processed` only reports the engine and page count.
+The add-on is billed per page on top of layout, so it is off by default and only applies to patient uploads, not to knowledge-base PDFs.
+
+**Application Insights.** Role names `medassist-web` (Streamlit) and `medassist-kb-job` (ingestion). Custom events, all in `customEvents`:
+
+| Event | Dimensions |
+|---|---|
+| `chat_turn` / `chat_turn_failed` | mode, language, emergency, emergency_categories, specialist_suggested, sources_kb, sources_web, sources_corroborating, latency_ms |
+| `document_processed` | kind, content_type, status, engine, pages |
+| `kb_refresh` / `kb_source_error` | counts per outcome, duration, source code |
+| `semantic_ranker_fallback` | reason (`rejected` = request refused, e.g. monthly free quota used up; `partial` = ranking skipped), status, index |
+
+**Semantic ranker fallback.** The ranker never takes retrieval down. Requests use `semantic_error_mode=partial`, so a ranker
+timeout or overload still returns the hybrid results. If Azure refuses the request (for example after the Free plan's
+1,000 requests/month), the search is repeated once without the ranker. Watch for it with:
+```kusto
+customEvents | where name == "semantic_ranker_fallback"
+| summarize count() by tostring(customDimensions.reason), bin(timestamp, 1d)
+```
+If `rejected` shows up regularly, switch the semantic ranker to the Standard plan (portal → Search service → Semantic ranker).
+
+**Arabic questions against an English knowledge base.** The knowledge base is in English. For each Arabic or Egyptian
+question, the chat:
+
+1. Rewrites it as an English search query.
+2. Searches the knowledge base in English, so keyword, vector and semantic ranking all work.
+3. Answers in the patient's Arabic variant, with the English term in parentheses.
+
+Everyday words are where translation goes wrong, so `data/colloquial_terms.json` maps them to the medical term. For example:
+
+- خشونة → osteoarthritis, *not* RA
+- ورم → swelling, *not* a tumour
+- عندي غضروف → slipped disc
+- عندي ضغط → hypertension
+
+Matched entries are given to the query rewrite as hints. They are also given to the answer step, so it reads the patient's
+words the same way. If the rewrite fails, the search falls back to the question plus the recognised English terms.
+
+Matching ignores diacritics, hamza forms (أ/إ/آ), ة/ه and attached ال/و/ب/ف/ك/ل. Clinicians can add entries to the JSON;
+no code change is needed. Each entry has `ar` (wordings), `en` (medical term) and an optional `note` the model sees.
+
+**Same knowledge from several sources.** Each source is stored and versioned on its own, so provenance and licensing stay
+clear. Overlap is handled only when an answer is built:
+
+1. The retriever fetches 15 candidates.
+2. It embeds them with the same embeddings model. Chunk vectors are cached, so a repeated chunk isn't embedded twice.
+3. When chunks from *different* pages are nearly the same (cosine ≥ `RETRIEVAL_DEDUP_THRESHOLD`, default 0.90), only the
+   higher-ranked one keeps its slot. Guidelines and drug labels rank higher, so they usually win. The other source is attached
+   as `also_cited`.
+4. The model is told that several publishers agree. The Sources list shows "Also stated by: …" with links.
+5. The freed slot goes to the next distinct chunk.
+
+Two sections of the same page are never merged. If the embeddings call fails, the check falls back to word overlap.
+`chat_turn` reports how many sources were folded in as `sources_corroborating`.
+
+Privacy rule: telemetry never contains message text, document contents, names, emails or patient codes. Blob names are random IDs, and
+the hospital-search calls (which carry the place a patient typed) are excluded from dependency tracking. LLM content is only in Langfuse.
+
+Example query (Logs):
+```kusto
+customEvents | where name == "chat_turn"
+| summarize turns=count(), emergencies=countif(tobool(customDimensions.emergency)),
+            p95_ms=percentile(toint(customDimensions.latency_ms), 95) by tostring(customDimensions.mode), bin(timestamp, 1d)
+```
+
+### Still to move to Azure
+
+| Prototype | Azure |
+|---|---|
+| Streamlit on localhost | Azure Container Apps / App Service (+ a Container Apps Job for `kb_refresh.py`) |
+| Local auth (PBKDF2) | Microsoft Entra ID (patients: Entra External ID) |
+| Postgres in Docker / SQLite | Azure Database for PostgreSQL Flexible Server |
+| OpenStreetMap | Azure Maps |
+| `.env` secrets | Azure Key Vault + managed identity |
+| Langfuse Cloud | Self-hosted Langfuse on Azure (data residency) |
+
+## Next steps
+
+1. Fill `data/knowledge/ra` with licensed guidelines and drug and lab references, then ingest them.
+2. Build an evaluation set (EN/AR/Egyptian questions, emergencies, out-of-scope) and score it in Langfuse.
+3. Encrypt PHI columns at rest, add a consent flow, and add a data-retention policy.
+4. A validated imaging model (stage 3).

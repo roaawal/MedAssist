@@ -1,0 +1,11 @@
+.env
+.demo_credentials
+*.db
+.chroma/
+.uploads/
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Manually downloaded publisher PDFs (copyrighted; keep out of version control)
+data/sources/files/
