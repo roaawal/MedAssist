@@ -32,8 +32,7 @@ def setup_page(title_key: str) -> str:
         if user:
             st.caption(f"👤 {user.full_name} · {user.role.value}")
             if st.button(t("logout", lang)):
-                for k in ("user", "conversation_id"):
-                    st.session_state.pop(k, None)
+                reset_user_state()
                 st.rerun()
     if is_rtl(lang):
         st.markdown(
@@ -42,6 +41,17 @@ def setup_page(title_key: str) -> str:
         )
     st.title(t(title_key, lang))
     return lang
+
+
+def reset_user_state() -> None:
+    """Forget everything tied to the signed-in person (open conversations, selections, forms).
+
+    Called on sign-in and sign-out so nothing from one account can leak into the next one in the same browser.
+    Only the interface language is kept.
+    """
+    for key in list(st.session_state.keys()):
+        if key != "ui_lang":
+            del st.session_state[key]
 
 
 def current_user() -> CurrentUser | None:
@@ -126,6 +136,9 @@ def render_chat(mode: str, lang: str) -> None:
         patient = repo.get_patient(db, user.patient_id)
         patient_code = patient.patient_code
         convs = [(c.id, f"{c.created_at:%Y-%m-%d %H:%M} · {c.title}") for c in repo.list_conversations(db, user.patient_id, chat_type)]
+    own_ids = [c[0] for c in convs]
+    if st.session_state.get(state_key) not in own_ids:  # only ever open this patient's own conversations
+        st.session_state.pop(state_key, None)
 
     with st.sidebar:
         if st.button(f"➕ {t('new_chat', lang)}", use_container_width=True) or (state_key not in st.session_state and not convs):

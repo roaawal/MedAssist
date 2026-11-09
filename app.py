@@ -13,7 +13,7 @@ from medassist.auth import authenticate, register_patient  # noqa: E402
 from medassist.db.models import Role  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
 from medassist.i18n import t  # noqa: E402
-from medassist.ui import current_user, setup_page  # noqa: E402
+from medassist.ui import current_user, reset_user_state, setup_page  # noqa: E402
 
 lang = setup_page("app_title")
 user = current_user()
@@ -27,6 +27,7 @@ if user is None:
             with session_scope() as db:
                 u = authenticate(db, email, pw)
             if u:
+                reset_user_state()  # start clean: nothing from a previous account in this browser
                 st.session_state["user"] = u
                 st.session_state["ui_lang"] = "ar" if u.language.startswith("ar") else "en"
                 st.rerun()

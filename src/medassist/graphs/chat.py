@@ -22,7 +22,7 @@ from sqlalchemy import select
 from medassist import memory as ltm
 from medassist.config import get_settings
 from medassist.db import repository as repo
-from medassist.db.models import KnowledgeSource, ReusePolicy
+from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import GENERAL_MODE_PROMPT, RA_MODE_PROMPT, REWRITE_PROMPT, SPECIALIST_HINT
 from medassist.i18n import detect_language, response_language_instruction
@@ -243,6 +243,12 @@ def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: in
     import time
 
     from medassist.observability import span, track
+
+    # The conversation must belong to this patient and this chat (never read or write someone else's thread).
+    with session_scope() as db:
+        conv = db.get(Conversation, conversation_id)
+        if conv is None or conv.patient_id != patient_id or conv.chat_type != ChatType(mode):
+            raise PermissionError("This conversation does not belong to the signed-in patient.")
 
     cfg = run_config(
         session_id=f"conv-{conversation_id}", user_id=patient_code, tags=[f"chat:{mode}"], run_name=f"{mode}_chat"
