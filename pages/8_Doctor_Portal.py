@@ -48,7 +48,7 @@ with session_scope() as db:
             with st.expander(f"{d.uploaded_at:%Y-%m-%d} · {d.kind.value} · {d.filename}"):
                 if d.content_type.startswith("image/"):
                     try:
-                        st.image(storage.load(d.storage_uri))
+                        st.image(storage.load(d.storage_uri), alt="Patient-uploaded medical image")
                     except Exception as exc:
                         st.warning(f"Cannot load image: {exc}")
                 render_document_data(d.extracted_data)

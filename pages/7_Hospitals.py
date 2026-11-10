@@ -10,7 +10,7 @@ from medassist.ui import require_role, setup_page  # noqa: E402
 
 lang = setup_page("hospitals")
 require_role(lang)
-st.warning("In an emergency call 123 (Egypt ambulance) or your local emergency number.")
+st.warning("In an emergency, call 123 in Egypt or your local emergency number.", icon=":material/emergency:")
 
 place = st.text_input("City / area", placeholder="e.g. Nasr City, Cairo")
 radius = st.slider("Radius (km)", 1, 25, 5)
@@ -31,5 +31,5 @@ if st.button("Search") and place:
         st.map([{"lat": h["lat"], "lon": h["lon"]} for h in hospitals])
         st.dataframe(
             [{k: h[k] for k in ("name", "name_ar", "distance_km", "phone", "emergency")} for h in hospitals],
-            use_container_width=True,
+            width="stretch",
         )

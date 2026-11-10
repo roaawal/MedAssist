@@ -24,23 +24,62 @@ def setup_page(title_key: str) -> str:
     st.set_page_config(page_title=t(title_key, "en"), page_icon="🩺", layout="wide")
     _init_db_once()
     lang = st.session_state.setdefault("ui_lang", "en")
+    pending_lang = st.session_state.pop("pending_user_language", None)
+    if pending_lang in {"en", "ar"}:
+        lang = pending_lang
+        st.session_state["ui_lang"] = lang
+        st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
     with st.sidebar:
-        choice = st.radio("Language / اللغة", ["English", "العربية"], index=0 if lang == "en" else 1, horizontal=True)
+        st.markdown("### :material/health_and_safety: MedAssist")
+        choice = st.segmented_control(
+            t("language", lang), ["English", "العربية"],
+            default="English" if lang == "en" else "العربية",
+            key="ui_language_choice", label_visibility="collapsed",
+        )
         lang = "en" if choice == "English" else "ar"
         st.session_state["ui_lang"] = lang
+        st.caption(t("welcome_subtitle", lang))
         user = current_user()
         if user:
-            st.caption(f"👤 {user.full_name} · {user.role.value}")
-            if st.button(t("logout", lang)):
+            st.caption(f":material/person: {user.full_name} · {user.role.value}")
+            if st.button(t("logout", lang), icon=":material/logout:", width="stretch"):
                 reset_user_state()
                 st.rerun()
-    if is_rtl(lang):
-        st.markdown(
-            "<style>.stMarkdown, .stChatMessage, .stTextInput, .stTextArea {direction: rtl; text-align: right;}</style>",
-            unsafe_allow_html=True,
-        )
-    st.title(t(title_key, lang))
+    _apply_visual_style(lang)
+    page_icons = {
+        "app_title": ":material/health_and_safety:",
+        "general_chat": ":material/chat:",
+        "ra_chat": ":material/medical_information:",
+        "profile": ":material/person:",
+        "report": ":material/description:",
+        "hospitals": ":material/local_hospital:",
+        "doctor_portal": ":material/clinical_notes:",
+        "knowledge_base": ":material/library_books:",
+    }
+    st.title(t(title_key, lang), icon=page_icons.get(title_key))
     return lang
+
+
+def _apply_visual_style(lang: str) -> None:
+    """Add small app-specific layout and brand accents on top of Streamlit's theme."""
+    direction = "direction: rtl; text-align: right;" if is_rtl(lang) else ""
+    st.html(f"""
+        <style>
+        .block-container {{ max-width: 1320px; padding-top: 2rem; padding-bottom: 3rem; }}
+        h1, h2, h3 {{ letter-spacing: -0.02em; }}
+        [data-testid="stSidebar"] {{ border-right: 1px solid #EADCE6; }}
+        [data-testid="stChatInput"] {{ border-radius: 18px; }}
+        .st-key-welcome-banner {{
+            border: 1px solid #EADCE6;
+            border-left: 5px solid #B37BA4;
+            border-radius: 18px;
+            background: linear-gradient(115deg, rgba(255,159,211,.18), rgba(255,159,211,.035));
+            padding: 1.3rem 1.5rem;
+        }}
+        .st-key-welcome-banner h2 {{ margin-top: .2rem; }}
+        .stMarkdown, .stChatMessage, .stTextInput, .stTextArea {{ {direction} }}
+        </style>
+    """)
 
 
 def reset_user_state() -> None:
@@ -75,10 +114,10 @@ def render_document_data(data: dict | None) -> None:
         return
     if data.get("fields"):
         st.caption("Fields found on the document")
-        st.dataframe(data["fields"], use_container_width=True, hide_index=True)
+        st.dataframe(data["fields"], width="stretch", hide_index=True)
     if data.get("labs"):
         st.caption("Lab results")
-        st.dataframe(data["labs"], use_container_width=True, hide_index=True)
+        st.dataframe(data["labs"], width="stretch", hide_index=True)
     rest = {k: v for k, v in data.items() if k not in ("fields", "labs")}
     if rest.get("note"):
         st.info(rest.pop("note"))
@@ -196,10 +235,10 @@ def _render_joint_map(conversation_id: int, lang: str) -> dict[str, list[str]]:
 
     with st.expander(t("joint_map", lang), expanded=True):
         st.caption(t("joint_map_help", lang))
-        mark_as = st.radio(
-            t("joint_map_mark_as", lang), ["tender", "swollen"], horizontal=True,
+        mark_as = st.segmented_control(
+            t("joint_map_mark_as", lang), ["tender", "swollen"],
             format_func=lambda value: t(f"joint_{value}", lang),
-            key=f"ra_joint_map_mode_{conversation_id}",
+            key=f"ra_joint_map_mode_{conversation_id}", default="tender", width="stretch",
         )
         cols = st.columns([1, 1.45, 1.45])
         for column, region, renderer in (
@@ -279,15 +318,20 @@ def render_chat(mode: str, lang: str) -> None:
         st.session_state.pop(state_key, None)
 
     with st.sidebar:
-        if st.button(f"➕ {t('new_chat', lang)}", use_container_width=True) or (state_key not in st.session_state and not convs):
+        if st.button(t("new_chat", lang), icon=":material/add_comment:", type="primary", width="stretch") or (state_key not in st.session_state and not convs):
             with session_scope() as db:
                 st.session_state[state_key] = repo.create_conversation(db, user.patient_id, chat_type).id
             st.rerun()
         if convs:
             ids = [c[0] for c in convs]
             current = st.session_state.get(state_key, ids[0])
-            picked = st.radio("History", ids, index=ids.index(current) if current in ids else 0,
-                              format_func=dict(convs).get)
+            history_key = f"chat_history_choice_{mode}"
+            st.session_state[history_key] = current if current in ids else ids[0]
+            picked = st.selectbox(
+                t("chat_history", lang), ids,
+                index=ids.index(current) if current in ids else 0,
+                format_func=dict(convs).get, key=history_key,
+            )
             st.session_state[state_key] = picked
 
     conversation_id = st.session_state[state_key]

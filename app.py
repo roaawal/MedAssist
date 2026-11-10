@@ -19,49 +19,73 @@ lang = setup_page("app_title")
 user = current_user()
 
 if user is None:
-    login_tab, register_tab = st.tabs([t("login", lang), t("register", lang)])
-    with login_tab, st.form("login"):
-        email = st.text_input(t("email", lang))
-        pw = st.text_input(t("password", lang), type="password")
-        if st.form_submit_button(t("login", lang)):
-            with session_scope() as db:
-                u = authenticate(db, email, pw)
-            if u:
-                reset_user_state()  # start clean: nothing from a previous account in this browser
-                st.session_state["user"] = u
-                st.session_state["ui_lang"] = "ar" if u.language.startswith("ar") else "en"
-                st.rerun()
-            st.error("Invalid credentials / بيانات غير صحيحة")
-    with register_tab, st.form("register"):
-        name = st.text_input(t("full_name", lang))
-        email = st.text_input(t("email", lang), key="reg_email")
-        pw = st.text_input(t("password", lang), type="password", key="reg_pw")
-        pref = st.selectbox("Preferred language", ["en", "ar"])
-        if st.form_submit_button(t("register", lang)):
-            if len(pw) < 8 or not name or "@" not in email:
-                st.error("Name, valid email and a password of 8+ characters are required.")
-            else:
-                try:
+    intro, auth = st.columns([1.05, 1], gap="large")
+    with intro:
+        with st.container(key="welcome-banner"):
+            st.subheader(t("welcome_heading", lang), icon=":material/health_and_safety:")
+            st.write(t("welcome_subtitle", lang))
+        st.caption(t("disclaimer", lang))
+
+    with auth, st.container(border=True):
+        login_tab, register_tab = st.tabs([t("login", lang), t("register", lang)])
+        with login_tab:
+            st.caption(t("login_hint", lang))
+            with st.form("login"):
+                email = st.text_input(t("email", lang), placeholder="name@example.com")
+                pw = st.text_input(t("password", lang), type="password")
+                if st.form_submit_button(t("login", lang), type="primary", width="stretch"):
                     with session_scope() as db:
-                        p = register_patient(db, email, pw, name, pref)
-                        code = p.patient_code
-                    st.success(f"Account created. Your patient ID: **{code}** — please sign in.")
-                except ValueError as e:
-                    st.error(str(e))
+                        signed_in = authenticate(db, email, pw)
+                    if signed_in:
+                        reset_user_state()  # start clean: nothing from a previous account in this browser
+                        st.session_state["user"] = signed_in
+                        st.session_state["pending_user_language"] = "ar" if signed_in.language.startswith("ar") else "en"
+                        st.rerun()
+                    st.error("Invalid credentials / بيانات غير صحيحة")
+
+        with register_tab:
+            st.caption(t("register_hint", lang))
+            with st.form("register"):
+                name = st.text_input(t("full_name", lang))
+                email = st.text_input(t("email", lang), key="reg_email", placeholder="name@example.com")
+                pw = st.text_input(t("password", lang), type="password", key="reg_pw")
+                pref = st.selectbox(t("preferred_language", lang), ["en", "ar"])
+                if st.form_submit_button(t("register", lang), type="primary", width="stretch"):
+                    if len(pw) < 8 or not name or "@" not in email:
+                        st.error("Name, valid email and a password of 8+ characters are required.")
+                    else:
+                        try:
+                            with session_scope() as db:
+                                patient = register_patient(db, email, pw, name, pref)
+                                code = patient.patient_code
+                            st.success(f"Account created. Your patient ID: **{code}** — please sign in.")
+                        except ValueError as exc:
+                            st.error(str(exc))
     st.stop()
 
+st.header(t("welcome_back", lang).format(name=user.full_name), icon=":material/waving_hand:")
+st.caption(t("home_hint", lang))
 st.caption(t("disclaimer", lang))
+
 if user.role == Role.patient:
-    cols = st.columns(3)
-    links = [
-        ("pages/1_General_Chat.py", "general_chat", "💬"), ("pages/2_RA_Specialist.py", "ra_chat", "🦴"),
-        ("pages/3_Profile.py", "profile", "📋"),
-        ("pages/5_Doctor_Report.py", "report", "📝"), ("pages/7_Hospitals.py", "hospitals", "🏥"),
+    cards = [
+        ("pages/1_General_Chat.py", "general_chat", "home_general_desc", ":material/chat:"),
+        ("pages/2_RA_Specialist.py", "ra_chat", "home_ra_desc", ":material/medical_information:"),
+        ("pages/3_Profile.py", "profile", "home_profile_desc", ":material/person:"),
+        ("pages/5_Doctor_Report.py", "report", "home_report_desc", ":material/description:"),
+        ("pages/7_Hospitals.py", "hospitals", "home_hospitals_desc", ":material/local_hospital:"),
     ]
-    for i, (page, key, icon) in enumerate(links):
-        with cols[i % 3]:
-            st.page_link(page, label=t(key, lang), icon=icon)
 else:
+    cards = []
     if user.role == Role.admin:
-        st.page_link("pages/9_Knowledge_Base.py", label=t("knowledge_base", lang), icon="🗂️")
-    st.page_link("pages/8_Doctor_Portal.py", label=t("doctor_portal", lang), icon="🩺")
+        cards.append(("pages/9_Knowledge_Base.py", "knowledge_base", "home_kb_desc", ":material/library_books:"))
+    cards.append(("pages/8_Doctor_Portal.py", "doctor_portal", "home_doctor_desc", ":material/clinical_notes:"))
+
+for start in range(0, len(cards), 3):
+    items = cards[start:start + 3]
+    row = st.columns(len(items), gap="medium")
+    for column, (page, label_key, desc_key, icon) in zip(row, items):
+        with column, st.container(border=True):
+            st.subheader(t(label_key, lang), icon=icon)
+            st.caption(t(desc_key, lang))
+            st.page_link(page, label=t("open_page", lang), icon=":material/arrow_forward:")

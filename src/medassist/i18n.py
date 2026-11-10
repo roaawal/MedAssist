@@ -42,6 +42,52 @@ def is_rtl(lang: str) -> bool:
 
 UI: dict[str, dict[str, str]] = {
     "app_title": {"en": "MedAssist", "ar": "ميد أسيست"},
+    "welcome_heading": {"en": "Health guidance, made clearer", "ar": "إرشاد صحي أوضح وأسهل"},
+    "welcome_subtitle": {
+        "en": "Ask a health question, prepare for a doctor visit, or keep your records together.",
+        "ar": "اسأل عن صحتك، واستعد لزيارة الطبيب، واحتفظ بسجلاتك في مكان واحد.",
+    },
+    "welcome_back": {"en": "Welcome back, {name}", "ar": "أهلًا بعودتك، {name}"},
+    "home_hint": {"en": "Choose where you’d like to start.", "ar": "اختر من أين تود أن تبدأ."},
+    "open_page": {"en": "Open", "ar": "افتح"},
+    "home_general_desc": {
+        "en": "Ask general health questions and explore reliable sources.",
+        "ar": "اسأل أسئلة صحية عامة واطّلع على مصادر موثوقة.",
+    },
+    "home_ra_desc": {
+        "en": "Discuss rheumatoid arthritis symptoms, treatment, and care.",
+        "ar": "ناقش أعراض الروماتويد وعلاجه والرعاية المرتبطة به.",
+    },
+    "home_profile_desc": {
+        "en": "Review your health details, history, and saved information.",
+        "ar": "راجع بياناتك الصحية وتاريخك والمعلومات المحفوظة.",
+    },
+    "home_report_desc": {
+        "en": "Prepare a concise summary to take to your next appointment.",
+        "ar": "جهّز ملخصًا موجزًا لموعدك الطبي القادم.",
+    },
+    "home_hospitals_desc": {
+        "en": "Find nearby hospitals and emergency facilities.",
+        "ar": "ابحث عن المستشفيات ومرافق الطوارئ القريبة.",
+    },
+    "home_doctor_desc": {
+        "en": "Review assigned patient records and consultations.",
+        "ar": "راجع سجلات المرضى المعيّنين والاستشارات.",
+    },
+    "home_kb_desc": {
+        "en": "Manage trusted knowledge sources and review updates.",
+        "ar": "أدر مصادر المعرفة الموثوقة وراجع التحديثات.",
+    },
+    "login_hint": {
+        "en": "Sign in to continue to your private care space.",
+        "ar": "سجّل الدخول للمتابعة إلى مساحتك الصحية الخاصة.",
+    },
+    "register_hint": {
+        "en": "Create a patient account to save your chats and health records.",
+        "ar": "أنشئ حساب مريض لحفظ محادثاتك وسجلاتك الصحية.",
+    },
+    "language": {"en": "Language", "ar": "اللغة"},
+    "preferred_language": {"en": "Preferred language", "ar": "اللغة المفضلة"},
     "login": {"en": "Sign in", "ar": "تسجيل الدخول"},
     "register": {"en": "Create patient account", "ar": "إنشاء حساب مريض"},
     "email": {"en": "Email", "ar": "البريد الإلكتروني"},
@@ -51,6 +97,7 @@ UI: dict[str, dict[str, str]] = {
     "general_chat": {"en": "General Medical Chat", "ar": "المحادثة الطبية العامة"},
     "ra_chat": {"en": "Rheumatoid Arthritis Specialist", "ar": "أخصائي الروماتويد"},
     "new_chat": {"en": "New consultation", "ar": "استشارة جديدة"},
+    "chat_history": {"en": "Recent conversations", "ar": "المحادثات الأخيرة"},
     "ask": {"en": "Describe your symptoms or ask a question…", "ar": "اوصف الأعراض أو اسأل سؤالك…"},
     "joint_map": {"en": "Joint symptom map", "ar": "خريطة أعراض المفاصل"},
     "joint_map_help": {

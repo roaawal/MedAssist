@@ -14,8 +14,12 @@ from medassist.ui import require_role, setup_page  # noqa: E402
 lang = setup_page("report")
 user = require_role(lang, Role.patient)
 
-report_lang = st.radio("Report language", ["en", "ar"], horizontal=True, index=0 if lang == "en" else 1)
-if st.button("Generate report"):
+report_lang = st.segmented_control(
+    "Report language", ["en", "ar"],
+    format_func=lambda value: "English" if value == "en" else "العربية",
+    default="en" if lang == "en" else "ar", width="content",
+)
+if st.button("Generate report", icon=":material/description:", type="primary"):
     with st.spinner("Preparing your report…"):
         try:
             generate_report(user.patient_id, report_lang)
