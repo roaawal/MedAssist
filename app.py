@@ -55,7 +55,7 @@ if user.role == Role.patient:
     cols = st.columns(3)
     links = [
         ("pages/1_General_Chat.py", "general_chat", "💬"), ("pages/2_RA_Specialist.py", "ra_chat", "🦴"),
-        ("pages/3_Profile.py", "profile", "📋"), ("pages/4_Documents.py", "uploads", "📁"),
+        ("pages/3_Profile.py", "profile", "📋"),
         ("pages/5_Doctor_Report.py", "report", "📝"), ("pages/7_Hospitals.py", "hospitals", "🏥"),
     ]
     for i, (page, key, icon) in enumerate(links):

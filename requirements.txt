@@ -1,5 +1,6 @@
 # UI
 streamlit>=1.40
+streamlit-image-coordinates>=0.4.1  # clickable patient-reported joint map in the RA chat
 
 # Orchestration / LLM
 langgraph>=0.2.60

@@ -12,10 +12,10 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 |---|---|---|
 | Patient accounts, unique IDs (`PT-XXXXXXXX`), profiles, medical history | ✅ | `db/models.py`, `pages/3_Profile.py` |
 | General Medical Chat: follow-up questions, KB + trusted-web RAG, citations, specialist suggestion | ✅ | `graphs/chat.py` (`mode="general"`) |
-| RA Specialist Chat: RA knowledge base, labs-aware, guideline-first | ✅ | `graphs/chat.py` (`mode="ra"`) |
+| RA Specialist Chat: RA knowledge base, labs-aware, guideline-first, patient-reported joint symptom map | ✅ | `graphs/chat.py` (`mode="ra"`), `ui.py` |
 | Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
 | Emergency escalation (rule-based, EN/AR/Egyptian, checked before any LLM call) | ✅ | `safety.py` |
-| Uploads (labs, documents, X-ray/MRI/ultrasound) → local disk or Azure Blob | ✅ | `documents/storage.py` |
+| Patient document uploads (from either chat, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
 | Text extraction and LLM lab-value extraction | ✅ stage 1 | `documents/processing.py` |
 | OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
 | Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
@@ -99,7 +99,7 @@ Download the PDFs into `data/knowledge/ra/`, describe them in `sources.json`, th
 
 ```
 app.py                     Streamlit login / home
-pages/                     General chat, RA chat, profile, documents, report, hospitals, doctor portal, knowledge base
+pages/                     General chat, RA chat, profile, report, hospitals, doctor portal, knowledge base
 src/medassist/
   config.py                Settings (.env)
   db/                      SQLAlchemy models, session, repository

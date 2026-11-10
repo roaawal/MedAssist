@@ -89,6 +89,67 @@ def render_document_data(data: dict | None) -> None:
         st.json(rest, expanded=False)
 
 
+def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
+    """Upload and list documents belonging to the signed-in patient from a chat page."""
+    from medassist.db import repository as repo
+    from medassist.db.models import Document, DocumentKind
+    from medassist.db.session import session_scope
+    from medassist.documents import processing, storage
+
+    allowed = ["pdf", "png", "jpg", "jpeg", "txt", "dcm"]
+    max_mb = 25
+    with st.expander(t("uploads", lang), expanded=False):
+        with st.form(f"chat_upload_{mode}", clear_on_submit=True):
+            kind = st.selectbox(t("upload_type", lang), [k.value for k in DocumentKind], key=f"chat_upload_kind_{mode}")
+            uploaded = st.file_uploader(
+                t("upload_file", lang), type=allowed, key=f"chat_upload_file_{mode}"
+            )
+            submitted = st.form_submit_button(t("upload_submit", lang))
+
+        if submitted and uploaded is not None:
+            data = uploaded.getvalue()
+            if len(data) > max_mb * 1024 * 1024:
+                st.error(t("upload_too_large", lang).format(max_mb=max_mb))
+            else:
+                saved = False
+                with session_scope() as db, st.spinner(t("upload_processing", lang)):
+                    patient = repo.get_patient(db, patient_id)
+                    if patient is None:
+                        st.error(t("upload_patient_missing", lang))
+                    else:
+                        content_type = uploaded.type or "application/octet-stream"
+                        uri = storage.save(patient.patient_code, uploaded.name, data, content_type)
+                        doc = Document(
+                            patient_id=patient_id,
+                            kind=DocumentKind(kind),
+                            filename=uploaded.name,
+                            content_type=content_type,
+                            storage_uri=uri,
+                        )
+                        processing.process(doc, data)
+                        db.add(doc)
+                        saved = True
+                if saved:
+                    st.success(t("upload_success", lang).format(filename=uploaded.name))
+
+    with session_scope() as db:
+        documents = repo.list_documents(db, patient_id)
+    if documents:
+        with st.expander(t("uploaded_documents", lang), expanded=False):
+            for document in documents:
+                with st.container(border=True):
+                    st.markdown(
+                        f"**{document.uploaded_at:%Y-%m-%d} · {document.kind.value} · "
+                        f"{document.filename} · {document.status.value}**"
+                    )
+                    render_document_data(document.extracted_data)
+                    if document.extracted_text:
+                        st.text_area(
+                            "Extracted text", document.extracted_text[:5000], height=200,
+                            disabled=True, key=f"chat_document_text_{mode}_{document.id}",
+                        )
+
+
 def render_flags(flags: dict | None, lang: str) -> None:
     """Extras saved with an answer: further-reading links and the RA-chat suggestion (shown on past answers too)."""
     flags = flags or {}
@@ -120,6 +181,83 @@ def render_sources(sources: list[dict], lang: str) -> None:
                     f"[{c.get('publisher') or c.get('title') or 'source'}]({c['url']})" if c.get("url")
                     else (c.get("publisher") or c.get("title") or "source") for c in also)
                 st.markdown(f"<small>↳ {t('also_stated_by', lang)}: {links}</small>", unsafe_allow_html=True)
+
+
+def _render_joint_map(conversation_id: int, lang: str) -> dict[str, list[str]]:
+    """Render the RA-only clickable symptom map and return selected joint findings."""
+    from streamlit_image_coordinates import streamlit_image_coordinates
+
+    from medassist.joint_map import body_map, foot_map, hand_map, joint_label
+
+    state_key = f"ra_joint_map_{conversation_id}"
+    state = st.session_state.setdefault(state_key, {"marks": {}, "clicks": {}})
+    marks: dict[str, list[str]] = state.setdefault("marks", {})
+    clicks: dict[str, float] = state.setdefault("clicks", {})
+
+    with st.expander(t("joint_map", lang), expanded=True):
+        st.caption(t("joint_map_help", lang))
+        mark_as = st.radio(
+            t("joint_map_mark_as", lang), ["tender", "swollen"], horizontal=True,
+            format_func=lambda value: t(f"joint_{value}", lang),
+            key=f"ra_joint_map_mode_{conversation_id}",
+        )
+        cols = st.columns([1, 1.45, 1.45])
+        for column, region, renderer in (
+            (cols[0], "body", body_map),
+            (cols[1], "hands", hand_map),
+            (cols[2], "feet", foot_map),
+        ):
+            with column:
+                image, locations = renderer(marks, lang)
+                value = streamlit_image_coordinates(
+                    image,
+                    width="content",
+                    key=f"ra_joint_map_v2_{conversation_id}_{region}",
+                    cursor="pointer",
+                )
+                if value and (value.get("unix_time") is not None or value.get("timestamp") is not None):
+                    timestamp = value.get("unix_time", value.get("timestamp"))
+                    if timestamp != clicks.get(region):
+                        x, y = float(value.get("x", -1)), float(value.get("y", -1))
+                        rendered_width = float(value.get("width") or image.width)
+                        rendered_height = float(value.get("height") or image.height)
+                        x /= rendered_width
+                        y /= rendered_height
+                        nearest, distance = min(
+                            ((site, ((x - px / image.width) ** 2 + (y - py / image.height) ** 2) ** 0.5)
+                             for site, (px, py) in locations.items()),
+                            key=lambda item: item[1],
+                        )
+                        clicks[region] = timestamp
+                        if distance <= 0.055:
+                            selected = set(marks.get(nearest, []))
+                            if mark_as in selected:
+                                selected.remove(mark_as)
+                            else:
+                                selected.add(mark_as)
+                            if selected:
+                                marks[nearest] = sorted(selected)
+                            else:
+                                marks.pop(nearest, None)
+                            state["marks"], state["clicks"] = marks, clicks
+                            st.session_state[state_key] = state
+                            st.rerun()
+
+        st.caption(t("joint_map_legend", lang))
+        if marks:
+            lines = [
+                f"- {joint_label(site, lang)}: " + ", ".join(t(f"joint_{kind}", lang) for kind in kinds)
+                for site, kinds in sorted(marks.items())
+            ]
+            st.markdown("\n".join(lines))
+            if st.button(t("joint_map_clear", lang), key=f"ra_joint_map_clear_{conversation_id}"):
+                state["marks"] = {}
+                st.session_state[state_key] = state
+                st.rerun()
+        else:
+            st.caption(t("joint_map_empty", lang))
+        st.info(t("joint_map_notice", lang))
+    return {site: list(kinds) for site, kinds in marks.items()}
 
 
 def render_chat(mode: str, lang: str) -> None:
@@ -154,6 +292,7 @@ def render_chat(mode: str, lang: str) -> None:
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
+    _render_patient_upload(user.patient_id, lang, mode)
 
     with session_scope() as db:
         messages = repo.recent_messages(db, conversation_id, 200)
@@ -166,13 +305,33 @@ def render_chat(mode: str, lang: str) -> None:
                 render_sources(cites, lang)
                 render_flags(flags, lang)
 
+    joint_marks = _render_joint_map(conversation_id, lang) if mode == "ra" else {}
     if prompt := st.chat_input(t("ask", lang)):
+        joint_context = ""
+        if joint_marks:
+            from medassist.joint_map import joint_label
+
+            tender = [joint_label(site, lang) for site, kinds in sorted(joint_marks.items()) if "tender" in kinds]
+            swollen = [joint_label(site, lang) for site, kinds in sorted(joint_marks.items()) if "swollen" in kinds]
+            tender_label = t("joint_tender", lang)
+            swollen_label = t("joint_swollen", lang)
+            observations = [
+                f"{tender_label} ({len(tender)} marked sites): " + (", ".join(tender) or "none"),
+                f"{swollen_label} ({len(swollen)} marked sites): " + (", ".join(swollen) or "none"),
+            ]
+            joint_context = (
+                "\n\nPatient-reported joint map (self-reported symptoms, not clinician-confirmed examination findings; "
+                "these counts are not an ACR/EULAR score):\n- " + "\n- ".join(observations)
+            )
+        chat_prompt = prompt + joint_context
         with st.chat_message("user"):
             st.markdown(prompt)
+            if joint_marks:
+                st.caption(t("joint_map_attached", lang))
         with st.chat_message("assistant"):
             with st.spinner("…"):
                 try:
-                    result = run_chat(mode, user.patient_id, patient_code, conversation_id, prompt)
+                    result = run_chat(mode, user.patient_id, patient_code, conversation_id, chat_prompt)
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
@@ -182,3 +341,5 @@ def render_chat(mode: str, lang: str) -> None:
         if not history:  # name the conversation after its first question
             with session_scope() as db:
                 db.get(Conversation, conversation_id).title = prompt[:60]
+        if joint_marks:
+            st.session_state[f"ra_joint_map_{conversation_id}"] = {"marks": {}, "clicks": {}}

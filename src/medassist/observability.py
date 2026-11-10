@@ -75,7 +75,9 @@ def init_telemetry(role: str = "web") -> bool:
         configure_azure_monitor(
             connection_string=s.applicationinsights_connection_string,
             logger_name="medassist",  # only our loggers are exported, not third-party libraries
-            enable_live_metrics=True,
+            # Live Metrics uses a separate QuickPulse endpoint and can time out on restricted networks.
+            # Regular Application Insights traces, metrics, logs, and custom events remain enabled.
+            enable_live_metrics=False,
         )
     except Exception as exc:  # telemetry must never break the app
         log.warning("Application Insights not initialised: %s", exc)
