@@ -21,7 +21,7 @@ _events = logging.getLogger("medassist.events")
 _telemetry_on = False
 
 # Outgoing calls whose URLs carry user input (the place a patient searched for) are not recorded.
-EXCLUDED_DEPENDENCY_URLS = "nominatim.openstreetmap.org,overpass-api.de"
+EXCLUDED_DEPENDENCY_URLS = "atlas.microsoft.com"
 
 
 # ---------------- Langfuse ----------------
@@ -92,10 +92,15 @@ def init_telemetry(role: str = "web") -> bool:
 NOISY_LOGGERS = ("azure", "azure.core.pipeline.policies.http_logging_policy", "azure.monitor.opentelemetry",
                  "httpx", "httpx2", "httpcore", "openai", "urllib3", "opentelemetry", "trafilatura", "chromadb")
 
+# The exporter retries in the background when its Azure DNS endpoint is unavailable.
+# Keep actual exporter errors, but do not flood the Streamlit console with retry warnings.
+EXPORTER_RETRY_LOGGER = "azure.monitor.opentelemetry.exporter.export._base"
+
 
 def quiet_library_logs(level: int = logging.WARNING) -> None:
     for name in NOISY_LOGGERS:
         logging.getLogger(name).setLevel(level)
+    logging.getLogger(EXPORTER_RETRY_LOGGER).setLevel(logging.ERROR)
 
 
 def shutdown_telemetry() -> None:

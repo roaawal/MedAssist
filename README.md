@@ -20,7 +20,7 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
 | Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
 | Medical glossary (curated bilingual), used inside chat answers to explain terms | ✅ | `tools/glossary.py`, `data/glossary.json` |
-| Nearby hospitals (OpenStreetMap; Azure Maps later) | ✅ | `tools/hospitals.py` |
+| Nearby hospitals (Azure Maps geocoding + POI search) | ✅ | `tools/hospitals.py`, `pages/7_Hospitals.py` |
 | Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |
 | Doctor portal: assigned patients only, audit log | ✅ | `pages/8_Doctor_Portal.py`, `auth.can_access_patient` |
 | Langfuse tracing (session = conversation, user = patient code) | ✅ | `observability.py` |
@@ -122,12 +122,16 @@ data/knowledge/{general,ra}/   Curated sources + sources.json citation metadata
 |---|---|---|---|
 | **Azure OpenAI** | Chat model + embeddings | `AZURE_OPENAI_*` | OpenAI / Anthropic |
 | **Azure AI Search** | Knowledge-base retrieval | `VECTOR_BACKEND=azure_search`, `AZURE_SEARCH_*` | Chroma |
+| **Azure Maps** | Hospital location search and geocoding | `AZURE_MAPS_SUBSCRIPTION_KEY` | Not configured |
 | **Azure Blob Storage** | Patient uploads (`patient-documents`) and preserved source originals (`knowledge-sources`) | `STORAGE_BACKEND=azure_blob`, `AZURE_STORAGE_*` | `.uploads/` folder |
 | **Azure AI Document Intelligence** | OCR + layout for uploads (scanned labs, photos, Arabic) and guideline PDFs | `AZURE_DOCINTEL_*` | pypdf + Tesseract |
 | **Application Insights** | Requests, dependencies, exceptions, custom events | `APPLICATIONINSIGHTS_CONNECTION_STRING` | off |
 
 **Authentication.** Each service uses its key when set. With `AZURE_USE_ENTRA_ID=true` and the key left empty, the app signs in with
 Microsoft Entra ID (`DefaultAzureCredential`): a managed identity in Azure, `az login` on your machine. Roles the identity needs:
+
+Nearby-hospital search requires an Azure Maps account key in `AZURE_MAPS_SUBSCRIPTION_KEY`. The key is used only by server-side
+requests for geocoding and hospital search; it is not included in the browser UI.
 
 | Resource | Role |
 |---|---|
@@ -225,7 +229,6 @@ customEvents | where name == "chat_turn"
 | Streamlit on localhost | Azure Container Apps / App Service (+ a Container Apps Job for `kb_refresh.py`) |
 | Local auth (PBKDF2) | Microsoft Entra ID (patients: Entra External ID) |
 | Postgres in Docker / SQLite | Azure Database for PostgreSQL Flexible Server |
-| OpenStreetMap | Azure Maps |
 | `.env` secrets | Azure Key Vault + managed identity |
 | Langfuse Cloud | Self-hosted Langfuse on Azure (data residency) |
 

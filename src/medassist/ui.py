@@ -28,12 +28,12 @@ def setup_page(title_key: str) -> str:
     if pending_lang in {"en", "ar"}:
         lang = pending_lang
         st.session_state["ui_lang"] = lang
+    if "ui_language_choice" not in st.session_state:
         st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
     with st.sidebar:
         st.markdown("### :material/health_and_safety: MedAssist")
         choice = st.segmented_control(
             t("language", lang), ["English", "العربية"],
-            default="English" if lang == "en" else "العربية",
             key="ui_language_choice", label_visibility="collapsed",
         )
         lang = "en" if choice == "English" else "ar"
