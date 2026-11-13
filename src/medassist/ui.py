@@ -10,37 +10,95 @@ from medassist.i18n import is_rtl, t
 
 
 @st.cache_resource(show_spinner=False)
-def _init_db_once() -> bool:
+def _init_telemetry_once() -> bool:
     from medassist.observability import init_telemetry
 
-    init_telemetry("web")  # once per Streamlit process; no-op without APPLICATIONINSIGHTS_CONNECTION_STRING
-    init_db()
+    return init_telemetry("web")  # once per Streamlit process; no-op without APPLICATIONINSIGHTS_CONNECTION_STRING
+
+
+@st.cache_resource(show_spinner=False)
+def _init_db_once() -> bool:
+    init_db()  # not cached when it raises, so the next page load tries again
     return True
+
+
+def _require_database() -> None:
+    """Stop the page with a clear message instead of hanging when the database is unreachable."""
+    try:
+        _init_db_once()
+    except Exception as exc:  # psycopg/SQLAlchemy connection errors
+        st.error("The database is not reachable, so MedAssist can't load. Start it with "
+                 "`docker compose up -d db` and check that DATABASE_URL in .env uses the same port "
+                 "as docker-compose.yml, then refresh this page.")
+        st.caption(f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}")
+        st.stop()
 
 
 def setup_page(title_key: str) -> str:
     """Common page setup. Returns UI language ('en' | 'ar')."""
     # set_page_config must be the very first Streamlit command on the page.
     st.set_page_config(page_title=t(title_key, "en"), page_icon="🩺", layout="wide")
-    _init_db_once()
+    _init_telemetry_once()
+    _require_database()
     lang = st.session_state.setdefault("ui_lang", "en")
-    with st.sidebar:
-        choice = st.radio("Language / اللغة", ["English", "العربية"], index=0 if lang == "en" else 1, horizontal=True)
-        lang = "en" if choice == "English" else "ar"
+    pending_lang = st.session_state.pop("pending_user_language", None)
+    if pending_lang in {"en", "ar"}:
+        lang = pending_lang
         st.session_state["ui_lang"] = lang
+    if "ui_language_choice" not in st.session_state:
+        st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
+    with st.sidebar:
+        st.markdown("### :material/health_and_safety: MedAssist")
+        choice = st.segmented_control(
+            t("language", lang), ["English", "العربية"],
+            key="ui_language_choice", label_visibility="collapsed",
+            required=True,  # clicking the selected option again must not clear it
+        )
+        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
+            lang = "en" if choice == "English" else "ar"
+        st.session_state["ui_lang"] = lang
+        st.caption(t("welcome_subtitle", lang))
         user = current_user()
         if user:
-            st.caption(f"👤 {user.full_name} · {user.role.value}")
-            if st.button(t("logout", lang)):
+            st.caption(f":material/person: {user.full_name} · {user.role.value}")
+            if st.button(t("logout", lang), icon=":material/logout:", width="stretch"):
                 reset_user_state()
                 st.rerun()
-    if is_rtl(lang):
-        st.markdown(
-            "<style>.stMarkdown, .stChatMessage, .stTextInput, .stTextArea {direction: rtl; text-align: right;}</style>",
-            unsafe_allow_html=True,
-        )
-    st.title(t(title_key, lang))
+    _apply_visual_style(lang)
+    page_icons = {
+        "app_title": ":material/health_and_safety:",
+        "general_chat": ":material/chat:",
+        "ra_chat": ":material/medical_information:",
+        "profile": ":material/person:",
+        "report": ":material/description:",
+        "hospitals": ":material/local_hospital:",
+        "doctor_portal": ":material/clinical_notes:",
+        "knowledge_base": ":material/library_books:",
+    }
+    st.title(t(title_key, lang), icon=page_icons.get(title_key))
     return lang
+
+
+def _apply_visual_style(lang: str) -> None:
+    """Add small app-specific layout and brand accents on top of Streamlit's theme."""
+    direction = "direction: rtl; text-align: right;" if is_rtl(lang) else ""
+    st.html(f"""
+        <style>
+        .block-container {{ max-width: 1320px; padding-top: 2rem; padding-bottom: 3rem; }}
+        h1, h2, h3 {{ letter-spacing: -0.02em; }}
+        [data-testid="stSidebar"] {{ border-right: 1px solid #EADCE6; }}
+        [data-testid="stChatInput"] {{ border-radius: 18px; }}
+        .st-key-welcome-banner {{
+            border: 1px solid #EADCE6;
+            border-left: 5px solid #B37BA4;
+            border-radius: 18px;
+            background: linear-gradient(115deg, rgba(255,159,211,.18), rgba(255,159,211,.035));
+            padding: 1.3rem 1.5rem;
+        }}
+        .st-key-welcome-banner h2 {{ margin-top: .2rem; }}
+        .stMarkdown, .stChatMessage, .stTextInput, .stTextArea {{ {direction} }}
+        </style>
+    """)
 
 
 def reset_user_state() -> None:
@@ -75,10 +133,10 @@ def render_document_data(data: dict | None) -> None:
         return
     if data.get("fields"):
         st.caption("Fields found on the document")
-        st.dataframe(data["fields"], use_container_width=True, hide_index=True)
+        st.dataframe(data["fields"], width="stretch", hide_index=True)
     if data.get("labs"):
         st.caption("Lab results")
-        st.dataframe(data["labs"], use_container_width=True, hide_index=True)
+        st.dataframe(data["labs"], width="stretch", hide_index=True)
     rest = {k: v for k, v in data.items() if k not in ("fields", "labs")}
     if rest.get("note"):
         st.info(rest.pop("note"))
@@ -89,9 +147,78 @@ def render_document_data(data: dict | None) -> None:
         st.json(rest, expanded=False)
 
 
+def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
+    """Upload and list documents belonging to the signed-in patient from a chat page."""
+    from medassist.db import repository as repo
+    from medassist.db.models import Document, DocumentKind
+    from medassist.db.session import session_scope
+    from medassist.documents import processing, storage
+
+    allowed = ["pdf", "png", "jpg", "jpeg", "txt", "dcm"]
+    max_mb = 25
+    with st.expander(t("uploads", lang), expanded=False):
+        with st.form(f"chat_upload_{mode}", clear_on_submit=True):
+            kind = st.selectbox(t("upload_type", lang), [k.value for k in DocumentKind], key=f"chat_upload_kind_{mode}")
+            uploaded = st.file_uploader(
+                t("upload_file", lang), type=allowed, key=f"chat_upload_file_{mode}"
+            )
+            submitted = st.form_submit_button(t("upload_submit", lang))
+
+        if submitted and uploaded is not None:
+            data = uploaded.getvalue()
+            if len(data) > max_mb * 1024 * 1024:
+                st.error(t("upload_too_large", lang).format(max_mb=max_mb))
+            else:
+                saved = False
+                with session_scope() as db, st.spinner(t("upload_processing", lang)):
+                    patient = repo.get_patient(db, patient_id)
+                    if patient is None:
+                        st.error(t("upload_patient_missing", lang))
+                    else:
+                        content_type = uploaded.type or "application/octet-stream"
+                        uri = storage.save(patient.patient_code, uploaded.name, data, content_type)
+                        doc = Document(
+                            patient_id=patient_id,
+                            kind=DocumentKind(kind),
+                            filename=uploaded.name,
+                            content_type=content_type,
+                            storage_uri=uri,
+                        )
+                        processing.process(doc, data)
+                        db.add(doc)
+                        saved = True
+                if saved:
+                    st.success(t("upload_success", lang).format(filename=uploaded.name))
+
+    with session_scope() as db:
+        documents = repo.list_documents(db, patient_id)
+    if documents:
+        with st.expander(t("uploaded_documents", lang), expanded=False):
+            for document in documents:
+                with st.container(border=True):
+                    st.markdown(
+                        f"**{document.uploaded_at:%Y-%m-%d} · {document.kind.value} · "
+                        f"{document.filename} · {document.status.value}**"
+                    )
+                    render_document_data(document.extracted_data)
+                    if document.extracted_text:
+                        st.text_area(
+                            "Extracted text", document.extracted_text[:5000], height=200,
+                            disabled=True, key=f"chat_document_text_{mode}_{document.id}",
+                        )
+
+
 def render_flags(flags: dict | None, lang: str) -> None:
     """Extras saved with an answer: further-reading links and the RA-chat suggestion (shown on past answers too)."""
     flags = flags or {}
+    if flags.get("emergency"):
+        with st.container(border=True):
+            st.markdown(f"**:material/local_hospital: {t('emergency_find_hospital_hint', lang)}**")
+            try:
+                st.page_link("pages/7_Hospitals.py", label=t("emergency_find_hospital", lang),
+                             icon=":material/near_me:")
+            except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
+                pass
     if flags.get("further_reading"):
         with st.expander("🔗 " + ("قراءات إضافية" if lang.startswith("ar") else "Further reading")):
             for r in flags["further_reading"]:
@@ -122,6 +249,83 @@ def render_sources(sources: list[dict], lang: str) -> None:
                 st.markdown(f"<small>↳ {t('also_stated_by', lang)}: {links}</small>", unsafe_allow_html=True)
 
 
+def _render_joint_map(conversation_id: int, lang: str) -> dict[str, list[str]]:
+    """Render the RA-only clickable symptom map and return selected joint findings."""
+    from streamlit_image_coordinates import streamlit_image_coordinates
+
+    from medassist.joint_map import body_map, foot_map, hand_map, joint_label
+
+    state_key = f"ra_joint_map_{conversation_id}"
+    state = st.session_state.setdefault(state_key, {"marks": {}, "clicks": {}})
+    marks: dict[str, list[str]] = state.setdefault("marks", {})
+    clicks: dict[str, float] = state.setdefault("clicks", {})
+
+    with st.expander(t("joint_map", lang), expanded=True):
+        st.caption(t("joint_map_help", lang))
+        mark_as = st.segmented_control(
+            t("joint_map_mark_as", lang), ["tender", "swollen"],
+            format_func=lambda value: t(f"joint_{value}", lang),
+            key=f"ra_joint_map_mode_{conversation_id}", default="tender", width="stretch",
+        )
+        cols = st.columns([1, 1.45, 1.45])
+        for column, region, renderer in (
+            (cols[0], "body", body_map),
+            (cols[1], "hands", hand_map),
+            (cols[2], "feet", foot_map),
+        ):
+            with column:
+                image, locations = renderer(marks, lang)
+                value = streamlit_image_coordinates(
+                    image,
+                    width="content",
+                    key=f"ra_joint_map_v2_{conversation_id}_{region}",
+                    cursor="pointer",
+                )
+                if value and (value.get("unix_time") is not None or value.get("timestamp") is not None):
+                    timestamp = value.get("unix_time", value.get("timestamp"))
+                    if timestamp != clicks.get(region):
+                        x, y = float(value.get("x", -1)), float(value.get("y", -1))
+                        rendered_width = float(value.get("width") or image.width)
+                        rendered_height = float(value.get("height") or image.height)
+                        x /= rendered_width
+                        y /= rendered_height
+                        nearest, distance = min(
+                            ((site, ((x - px / image.width) ** 2 + (y - py / image.height) ** 2) ** 0.5)
+                             for site, (px, py) in locations.items()),
+                            key=lambda item: item[1],
+                        )
+                        clicks[region] = timestamp
+                        if distance <= 0.055:
+                            selected = set(marks.get(nearest, []))
+                            if mark_as in selected:
+                                selected.remove(mark_as)
+                            else:
+                                selected.add(mark_as)
+                            if selected:
+                                marks[nearest] = sorted(selected)
+                            else:
+                                marks.pop(nearest, None)
+                            state["marks"], state["clicks"] = marks, clicks
+                            st.session_state[state_key] = state
+                            st.rerun()
+
+        st.caption(t("joint_map_legend", lang))
+        if marks:
+            lines = [
+                f"- {joint_label(site, lang)}: " + ", ".join(t(f"joint_{kind}", lang) for kind in kinds)
+                for site, kinds in sorted(marks.items())
+            ]
+            st.markdown("\n".join(lines))
+            if st.button(t("joint_map_clear", lang), key=f"ra_joint_map_clear_{conversation_id}"):
+                state["marks"] = {}
+                st.session_state[state_key] = state
+                st.rerun()
+        else:
+            st.caption(t("joint_map_empty", lang))
+        st.info(t("joint_map_notice", lang))
+    return {site: list(kinds) for site, kinds in marks.items()}
+
+
 def render_chat(mode: str, lang: str) -> None:
     """Chat UI shared by the General and RA pages."""
     from medassist.db import repository as repo
@@ -141,19 +345,25 @@ def render_chat(mode: str, lang: str) -> None:
         st.session_state.pop(state_key, None)
 
     with st.sidebar:
-        if st.button(f"➕ {t('new_chat', lang)}", use_container_width=True) or (state_key not in st.session_state and not convs):
+        if st.button(t("new_chat", lang), icon=":material/add_comment:", type="primary", width="stretch") or (state_key not in st.session_state and not convs):
             with session_scope() as db:
                 st.session_state[state_key] = repo.create_conversation(db, user.patient_id, chat_type).id
             st.rerun()
         if convs:
             ids = [c[0] for c in convs]
             current = st.session_state.get(state_key, ids[0])
-            picked = st.radio("History", ids, index=ids.index(current) if current in ids else 0,
-                              format_func=dict(convs).get)
+            history_key = f"chat_history_choice_{mode}"
+            st.session_state[history_key] = current if current in ids else ids[0]
+            picked = st.selectbox(
+                t("chat_history", lang), ids,
+                index=ids.index(current) if current in ids else 0,
+                format_func=dict(convs).get, key=history_key,
+            )
             st.session_state[state_key] = picked
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
+    _render_patient_upload(user.patient_id, lang, mode)
 
     with session_scope() as db:
         messages = repo.recent_messages(db, conversation_id, 200)
@@ -166,13 +376,33 @@ def render_chat(mode: str, lang: str) -> None:
                 render_sources(cites, lang)
                 render_flags(flags, lang)
 
+    joint_marks = _render_joint_map(conversation_id, lang) if mode == "ra" else {}
     if prompt := st.chat_input(t("ask", lang)):
+        joint_context = ""
+        if joint_marks:
+            from medassist.joint_map import joint_label
+
+            tender = [joint_label(site, lang) for site, kinds in sorted(joint_marks.items()) if "tender" in kinds]
+            swollen = [joint_label(site, lang) for site, kinds in sorted(joint_marks.items()) if "swollen" in kinds]
+            tender_label = t("joint_tender", lang)
+            swollen_label = t("joint_swollen", lang)
+            observations = [
+                f"{tender_label} ({len(tender)} marked sites): " + (", ".join(tender) or "none"),
+                f"{swollen_label} ({len(swollen)} marked sites): " + (", ".join(swollen) or "none"),
+            ]
+            joint_context = (
+                "\n\nPatient-reported joint map (self-reported symptoms, not clinician-confirmed examination findings; "
+                "these counts are not an ACR/EULAR score):\n- " + "\n- ".join(observations)
+            )
+        chat_prompt = prompt + joint_context
         with st.chat_message("user"):
             st.markdown(prompt)
+            if joint_marks:
+                st.caption(t("joint_map_attached", lang))
         with st.chat_message("assistant"):
             with st.spinner("…"):
                 try:
-                    result = run_chat(mode, user.patient_id, patient_code, conversation_id, prompt)
+                    result = run_chat(mode, user.patient_id, patient_code, conversation_id, chat_prompt)
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
@@ -182,3 +412,5 @@ def render_chat(mode: str, lang: str) -> None:
         if not history:  # name the conversation after its first question
             with session_scope() as db:
                 db.get(Conversation, conversation_id).title = prompt[:60]
+        if joint_marks:
+            st.session_state[f"ra_joint_map_{conversation_id}"] = {"marks": {}, "clicks": {}}

@@ -9,6 +9,7 @@ Both are no-ops when not configured.
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import os
@@ -21,7 +22,7 @@ _events = logging.getLogger("medassist.events")
 _telemetry_on = False
 
 # Outgoing calls whose URLs carry user input (the place a patient searched for) are not recorded.
-EXCLUDED_DEPENDENCY_URLS = "nominatim.openstreetmap.org,overpass-api.de"
+EXCLUDED_DEPENDENCY_URLS = "atlas.microsoft.com"
 
 
 # ---------------- Langfuse ----------------
@@ -75,7 +76,9 @@ def init_telemetry(role: str = "web") -> bool:
         configure_azure_monitor(
             connection_string=s.applicationinsights_connection_string,
             logger_name="medassist",  # only our loggers are exported, not third-party libraries
-            enable_live_metrics=True,
+            # Live Metrics uses a separate QuickPulse endpoint and can time out on restricted networks.
+            # Regular Application Insights traces, metrics, logs, and custom events remain enabled.
+            enable_live_metrics=False,
         )
     except Exception as exc:  # telemetry must never break the app
         log.warning("Application Insights not initialised: %s", exc)
@@ -83,6 +86,9 @@ def init_telemetry(role: str = "web") -> bool:
     logging.getLogger("medassist").setLevel(logging.INFO)
     quiet_library_logs()
     _telemetry_on = True
+    # atexit runs callbacks in reverse order, so this flushes before logging.shutdown() reaches the OTel
+    # handler (which would otherwise fail with "can't create new thread at interpreter shutdown" on Ctrl+C).
+    atexit.register(shutdown_telemetry)
     return True
 
 
@@ -90,10 +96,15 @@ def init_telemetry(role: str = "web") -> bool:
 NOISY_LOGGERS = ("azure", "azure.core.pipeline.policies.http_logging_policy", "azure.monitor.opentelemetry",
                  "httpx", "httpx2", "httpcore", "openai", "urllib3", "opentelemetry", "trafilatura", "chromadb")
 
+# The exporter retries in the background when its Azure DNS endpoint is unavailable.
+# Keep actual exporter errors, but do not flood the Streamlit console with retry warnings.
+EXPORTER_RETRY_LOGGER = "azure.monitor.opentelemetry.exporter.export._base"
+
 
 def quiet_library_logs(level: int = logging.WARNING) -> None:
     for name in NOISY_LOGGERS:
         logging.getLogger(name).setLevel(level)
+    logging.getLogger(EXPORTER_RETRY_LOGGER).setLevel(logging.ERROR)
 
 
 def shutdown_telemetry() -> None:

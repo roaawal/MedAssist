@@ -40,7 +40,7 @@ if st.button("Run refresh", type="primary"):
     with st.status("Fetching sources… (polite crawling: ~2 s between requests to the same site)", expanded=True) as status:
         def show(o):
             rows.append({"source": o.source_code, "action": o.action, "detail": o.detail, "url": o.url})
-            table.dataframe(rows, use_container_width=True, hide_index=True)
+            table.dataframe(rows, width="stretch", hide_index=True)
 
         totals = run_refresh(codes=picked or None, only_due=not force, index=index, on_outcome=show)
         status.update(label=f"Done: {dict(totals)}", state="complete")
@@ -62,7 +62,7 @@ with session_scope() as db:
             }
             for s in srcs
         ],
-        use_container_width=True, hide_index=True,
+        width="stretch", hide_index=True,
     )
     if not srcs:
         st.info("No sources synced yet. Run a refresh.")

@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     azure_search_key: str = ""                # admin key (empty → Entra ID)
     azure_search_index_prefix: str = "medassist"
     azure_search_semantic_ranker: bool = True  # needs Basic tier or higher with semantic ranker enabled
+    azure_maps_subscription_key: str = ""     # server-side key for geocoding and nearby-place search
     knowledge_dir: str = str(PROJECT_ROOT / "data" / "knowledge")
 
     # Storage
