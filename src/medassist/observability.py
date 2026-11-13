@@ -9,6 +9,7 @@ Both are no-ops when not configured.
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import os
@@ -85,6 +86,9 @@ def init_telemetry(role: str = "web") -> bool:
     logging.getLogger("medassist").setLevel(logging.INFO)
     quiet_library_logs()
     _telemetry_on = True
+    # atexit runs callbacks in reverse order, so this flushes before logging.shutdown() reaches the OTel
+    # handler (which would otherwise fail with "can't create new thread at interpreter shutdown" on Ctrl+C).
+    atexit.register(shutdown_telemetry)
     return True
 
 

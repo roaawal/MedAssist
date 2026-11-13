@@ -148,6 +148,22 @@ UI: dict[str, dict[str, str]] = {
         "en": "If this is an emergency, call 123 in Egypt or your local emergency number.",
         "ar": "في حالات الطوارئ، اتصل برقم 123 في مصر أو برقم الطوارئ المحلي.",
     },
+    "emergency_find_hospital_hint": {
+        "en": "Need to get to an emergency department? Find the nearest hospital to you.",
+        "ar": "محتاج تروح الطوارئ؟ اعرف أقرب مستشفى ليك.",
+    },
+    "emergency_find_hospital": {"en": "Find the nearest hospital", "ar": "اعرف أقرب مستشفى"},
+    "hospitals_use_my_location": {"en": "Use my current location", "ar": "استخدم موقعي الحالي"},
+    "hospitals_locating": {"en": "Waiting for location access…", "ar": "في انتظار السماح بالوصول للموقع…"},
+    "hospitals_my_location": {"en": "your current location", "ar": "موقعك الحالي"},
+    "hospitals_location_denied": {
+        "en": "Location access was blocked. Allow it from the lock icon in the address bar, or type a city or area below.",
+        "ar": "تم منع الوصول للموقع. اسمح به من أيقونة القفل في شريط العنوان، أو اكتب المدينة أو المنطقة بالأسفل.",
+    },
+    "hospitals_location_unavailable": {
+        "en": "Your location couldn't be found. Type a city or area below instead.",
+        "ar": "تعذّر تحديد موقعك. اكتب المدينة أو المنطقة بالأسفل بدلاً من ذلك.",
+    },
     "hospitals_location": {"en": "City or area", "ar": "المدينة أو المنطقة"},
     "hospitals_location_placeholder": {"en": "e.g. Nasr City, Cairo", "ar": "مثال: مدينة نصر، القاهرة"},
     "hospitals_radius": {"en": "Search radius (km)", "ar": "نطاق البحث (كم)"},

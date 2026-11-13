@@ -22,7 +22,7 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | Medical glossary (curated bilingual), used inside chat answers to explain terms | ✅ | `tools/glossary.py`, `data/glossary.json` |
 | Nearby hospitals (Azure Maps geocoding + POI search) | ✅ | `tools/hospitals.py`, `pages/7_Hospitals.py` |
 | Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |
-| Doctor portal: assigned patients only, audit log | ✅ | `pages/8_Doctor_Portal.py`, `auth.can_access_patient` |
+| Doctor portal | ❌ removed from the UI | access rules remain in `auth.can_access_patient` |
 | Langfuse tracing (session = conversation, user = patient code) | ✅ | `observability.py` |
 | Azure AI Search: hybrid + semantic ranker, filterable provenance fields | ✅ | `rag/azure_search.py` |
 | Azure Application Insights (no message text or identifiers) | ✅ | `observability.py` |

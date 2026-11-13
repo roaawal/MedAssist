@@ -79,7 +79,9 @@ else:
     cards = []
     if user.role == Role.admin:
         cards.append(("pages/9_Knowledge_Base.py", "knowledge_base", "home_kb_desc", ":material/library_books:"))
-    cards.append(("pages/8_Doctor_Portal.py", "doctor_portal", "home_doctor_desc", ":material/clinical_notes:"))
+    elif user.role == Role.doctor:
+        st.info("لا توجد صفحات للأطباء في هذا الإصدار من MedAssist." if lang == "ar"
+                else "There are no doctor pages in this version of MedAssist.")
 
 for start in range(0, len(cards), 3):
     items = cards[start:start + 3]

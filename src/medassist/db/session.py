@@ -15,7 +15,11 @@ from medassist.db.models import Base
 @lru_cache
 def get_engine(url: str | None = None) -> Engine:
     url = url or get_settings().database_url
-    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {"pool_pre_ping": True}
+    if url.startswith("sqlite"):
+        kwargs = {"connect_args": {"check_same_thread": False}}
+    else:
+        # Fail fast instead of hanging the page when the database host is unreachable.
+        kwargs = {"pool_pre_ping": True, "connect_args": {"connect_timeout": 10}}
     return create_engine(url, **kwargs)
 
 

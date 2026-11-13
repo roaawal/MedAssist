@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import streamlit as st  # noqa: E402
 
+from medassist.geolocation import browser_location  # noqa: E402
 from medassist.tools.hospitals import AzureMapsError, geocode, nearby_hospitals, search_hospital_phone  # noqa: E402
 from medassist.i18n import t  # noqa: E402
 from medassist.ui import require_role, setup_page  # noqa: E402
@@ -19,6 +20,47 @@ st.warning(t("hospitals_emergency_warning", lang), icon=":material/emergency:")
 result_key = "hospital_search_results"
 contact_cache_key = "hospital_contact_search_cache"
 contact_search_cache = st.session_state.setdefault(contact_cache_key, {})
+
+
+def run_search(location: dict, radius_km: int) -> None:
+    """Find hospitals around a resolved location and keep the results for this session."""
+    with st.spinner(t("hospitals_loading", lang)):
+        try:
+            hospitals = nearby_hospitals(
+                location["lat"], location["lon"],
+                radius_m=radius_km * 1000,
+                limit=25,
+                language="ar-EG" if lang.startswith("ar") else "en-US",
+            )
+            st.session_state[result_key] = {"location": location, "radius": radius_km, "hospitals": hospitals}
+        except AzureMapsError as exc:
+            st.error(str(exc))
+        except Exception:
+            st.error("Azure Maps search failed. Please check your settings and try again.")
+
+
+# Ask for the browser's location when the page opens (once per session), and search around it automatically.
+geo = browser_location(
+    key="hospital_geolocation",
+    label=t("hospitals_use_my_location", lang),
+    waiting=t("hospitals_locating", lang),
+    auto="hospital_geo_seen" not in st.session_state,
+)
+st.session_state["hospital_geo_seen"] = True
+if geo and geo.get("at") != st.session_state.get("hospital_geo_used"):
+    st.session_state["hospital_geo_used"] = geo.get("at")
+    if "lat" in geo:
+        st.session_state.pop("hospital_geo_error", None)
+        st.session_state.pop(result_key, None)
+        run_search({"lat": geo["lat"], "lon": geo["lon"], "name": t("hospitals_my_location", lang)},
+                   st.session_state.get("hospital_radius", 5))
+    else:
+        st.session_state["hospital_geo_error"] = geo.get("error")
+if st.session_state.get("hospital_geo_error") and result_key not in st.session_state:
+    error_key = ("hospitals_location_denied" if st.session_state["hospital_geo_error"] == "denied"
+                 else "hospitals_location_unavailable")
+    st.info(t(error_key, lang), icon=":material/location_off:")
+
 with st.form("hospital_search", border=True):
     place_col, radius_col = st.columns([3, 1], gap="medium")
     with place_col:
@@ -27,7 +69,7 @@ with st.form("hospital_search", border=True):
             placeholder=t("hospitals_location_placeholder", lang),
         )
     with radius_col:
-        radius = st.slider(t("hospitals_radius", lang), 1, 25, 5)
+        radius = st.slider(t("hospitals_radius", lang), 1, 25, 5, key="hospital_radius")
     submitted = st.form_submit_button(t("hospitals_search", lang), type="primary", icon=":material/search:")
 
 if submitted:
@@ -35,27 +77,18 @@ if submitted:
     if not place.strip():
         st.error(t("hospitals_location_required", lang))
     else:
-        with st.spinner(t("hospitals_loading", lang)):
-            try:
-                location = geocode(place)
-                if location is None:
-                    st.error(t("hospitals_not_found", lang))
-                else:
-                    hospitals = nearby_hospitals(
-                        location["lat"], location["lon"],
-                        radius_m=radius * 1000,
-                        limit=25,
-                        language="ar-EG" if lang.startswith("ar") else "en-US",
-                    )
-                    st.session_state[result_key] = {
-                        "location": location,
-                        "radius": radius,
-                        "hospitals": hospitals,
-                    }
-            except AzureMapsError as exc:
-                st.error(str(exc))
-            except Exception:
-                st.error("Azure Maps search failed. Please check your settings and try again.")
+        try:
+            location = geocode(place)
+        except AzureMapsError as exc:
+            st.error(str(exc))
+            location = False
+        except Exception:
+            st.error("Azure Maps search failed. Please check your settings and try again.")
+            location = False
+        if location is None:
+            st.error(t("hospitals_not_found", lang))
+        elif location:
+            run_search(location, radius)
 
 search = st.session_state.get(result_key)
 if search:

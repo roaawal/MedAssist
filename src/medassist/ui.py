@@ -10,19 +10,36 @@ from medassist.i18n import is_rtl, t
 
 
 @st.cache_resource(show_spinner=False)
-def _init_db_once() -> bool:
+def _init_telemetry_once() -> bool:
     from medassist.observability import init_telemetry
 
-    init_telemetry("web")  # once per Streamlit process; no-op without APPLICATIONINSIGHTS_CONNECTION_STRING
-    init_db()
+    return init_telemetry("web")  # once per Streamlit process; no-op without APPLICATIONINSIGHTS_CONNECTION_STRING
+
+
+@st.cache_resource(show_spinner=False)
+def _init_db_once() -> bool:
+    init_db()  # not cached when it raises, so the next page load tries again
     return True
+
+
+def _require_database() -> None:
+    """Stop the page with a clear message instead of hanging when the database is unreachable."""
+    try:
+        _init_db_once()
+    except Exception as exc:  # psycopg/SQLAlchemy connection errors
+        st.error("The database is not reachable, so MedAssist can't load. Start it with "
+                 "`docker compose up -d db` and check that DATABASE_URL in .env uses the same port "
+                 "as docker-compose.yml, then refresh this page.")
+        st.caption(f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}")
+        st.stop()
 
 
 def setup_page(title_key: str) -> str:
     """Common page setup. Returns UI language ('en' | 'ar')."""
     # set_page_config must be the very first Streamlit command on the page.
     st.set_page_config(page_title=t(title_key, "en"), page_icon="🩺", layout="wide")
-    _init_db_once()
+    _init_telemetry_once()
+    _require_database()
     lang = st.session_state.setdefault("ui_lang", "en")
     pending_lang = st.session_state.pop("pending_user_language", None)
     if pending_lang in {"en", "ar"}:
@@ -35,8 +52,10 @@ def setup_page(title_key: str) -> str:
         choice = st.segmented_control(
             t("language", lang), ["English", "العربية"],
             key="ui_language_choice", label_visibility="collapsed",
+            required=True,  # clicking the selected option again must not clear it
         )
-        lang = "en" if choice == "English" else "ar"
+        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
+            lang = "en" if choice == "English" else "ar"
         st.session_state["ui_lang"] = lang
         st.caption(t("welcome_subtitle", lang))
         user = current_user()
@@ -192,6 +211,14 @@ def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
 def render_flags(flags: dict | None, lang: str) -> None:
     """Extras saved with an answer: further-reading links and the RA-chat suggestion (shown on past answers too)."""
     flags = flags or {}
+    if flags.get("emergency"):
+        with st.container(border=True):
+            st.markdown(f"**:material/local_hospital: {t('emergency_find_hospital_hint', lang)}**")
+            try:
+                st.page_link("pages/7_Hospitals.py", label=t("emergency_find_hospital", lang),
+                             icon=":material/near_me:")
+            except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
+                pass
     if flags.get("further_reading"):
         with st.expander("🔗 " + ("قراءات إضافية" if lang.startswith("ar") else "Further reading")):
             for r in flags["further_reading"]:
