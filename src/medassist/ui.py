@@ -1,6 +1,9 @@
 """Shared Streamlit helpers: session, language/RTL, role guards, chat renderer."""
 from __future__ import annotations
 
+import hashlib
+import re
+
 import streamlit as st
 
 from medassist.auth import CurrentUser
@@ -96,9 +99,37 @@ def _apply_visual_style(lang: str) -> None:
             padding: 1.3rem 1.5rem;
         }}
         .st-key-welcome-banner h2 {{ margin-top: .2rem; }}
-        .stMarkdown, .stChatMessage, .stTextInput, .stTextArea {{ {direction} }}
+        .stMarkdown, .stTextInput, .stTextArea {{ {direction} }}
+        /* Chat text and other user/model content follow their own language, not the interface language. */
+        [class*="st-key-dir-rtl"], [class*="st-key-dir-rtl"] .stMarkdown,
+        [class*="st-key-dir-rtl"] .stCaption {{ direction: rtl; text-align: right; }}
+        [class*="st-key-dir-ltr"], [class*="st-key-dir-ltr"] .stMarkdown,
+        [class*="st-key-dir-ltr"] .stCaption {{ direction: ltr; text-align: left; }}
+        [data-testid="stChatInputTextArea"] {{ unicode-bidi: plaintext; text-align: start; }}
         </style>
     """)
+
+
+_ARABIC = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def text_direction(text: str) -> str:
+    """'rtl' when the text is mostly Arabic letters, otherwise 'ltr'."""
+    arabic = len(_ARABIC.findall(text or ""))
+    return "rtl" if arabic and arabic >= len(_LATIN.findall(text or "")) else "ltr"
+
+
+def directed(text: str, key: str):
+    """A container whose text runs in the direction of `text` (use as a context manager)."""
+    digest = hashlib.sha1(f"{key}|{text}".encode("utf-8")).hexdigest()[:12]
+    return st.container(key=f"dir-{text_direction(text)}-{digest}")
+
+
+def render_text(text: str, key: str) -> None:
+    """Markdown shown left-to-right for English and right-to-left for Arabic, whatever the interface language."""
+    with directed(text, key):
+        st.markdown(text)
 
 
 def reset_user_state() -> None:
@@ -369,9 +400,9 @@ def render_chat(mode: str, lang: str) -> None:
         messages = repo.recent_messages(db, conversation_id, 200)
         history = [(m.role, m.content, m.citations or [], m.flags or {}) for m in messages]
 
-    for role, content, cites, flags in history:
+    for i, (role, content, cites, flags) in enumerate(history):
         with st.chat_message(role):
-            st.markdown(content)
+            render_text(content, f"msg-{i}")
             if role == "assistant":
                 render_sources(cites, lang)
                 render_flags(flags, lang)
@@ -396,7 +427,7 @@ def render_chat(mode: str, lang: str) -> None:
             )
         chat_prompt = prompt + joint_context
         with st.chat_message("user"):
-            st.markdown(prompt)
+            render_text(prompt, "new-question")
             if joint_marks:
                 st.caption(t("joint_map_attached", lang))
         with st.chat_message("assistant"):
@@ -406,7 +437,7 @@ def render_chat(mode: str, lang: str) -> None:
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
-            st.markdown(result["answer"])
+            render_text(result["answer"], "new-answer")
             render_sources(result.get("sources", []), lang)
             render_flags(result.get("flags", {}), lang)
         if not history:  # name the conversation after its first question

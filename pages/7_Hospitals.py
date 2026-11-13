@@ -2,6 +2,7 @@ import hashlib
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -10,7 +11,7 @@ import streamlit as st  # noqa: E402
 from medassist.geolocation import browser_location  # noqa: E402
 from medassist.tools.hospitals import AzureMapsError, geocode, nearby_hospitals, search_hospital_phone  # noqa: E402
 from medassist.i18n import t  # noqa: E402
-from medassist.ui import require_role, setup_page  # noqa: E402
+from medassist.ui import directed, require_role, setup_page  # noqa: E402
 
 lang = setup_page("hospitals")
 require_role(lang)
@@ -131,32 +132,50 @@ if search:
         filter_text = controls[1].text_input(
             t("hospitals_filter", lang), placeholder=t("hospitals_filter_placeholder", lang)
         )
+        rtl = lang.startswith("ar")
+        needle = filter_text.strip().casefold()
         filtered = [
             hospital for hospital in hospitals
-            if not filter_text.strip()
-            or filter_text.casefold() in hospital["name"].casefold()
-            or filter_text.casefold() in hospital["address"].casefold()
+            if not needle or needle in hospital["name"].casefold() or needle in hospital["address"].casefold()
         ]
         filtered.sort(key=(lambda hospital: hospital["distance_km"]) if sort_label == "nearest"
                       else (lambda hospital: hospital["name"].casefold()))
 
         for hospital in filtered:
             with st.container(border=True):
+                # Same layout in both languages: details on the left, buttons on the right.
                 name_col, action_col = st.columns([4, 1], gap="medium")
                 with name_col:
-                    st.subheader(hospital["name"], icon=":material/local_hospital:")
-                    st.caption(f"{hospital['distance_km']:.2f} km · {hospital['address'] or t('hospitals_address', lang)}")
+                    # Names and addresses come from Azure Maps in English; show them as-is, left to right.
+                    with directed(hospital["name"], f"hospital-name-{hospital['id']}"):
+                        st.subheader(hospital["name"], icon=":material/local_hospital:")
+                        address = hospital["address"] or t("hospitals_address", lang)
+                        st.caption(f"{hospital['distance_km']:.2f} km · {address}")
                     if hospital["emergency"]:
                         st.badge(t("hospitals_emergency_service", lang), icon=":material/emergency:", color="orange")
                 with action_col:
                     phone = re.sub(r"[^0-9+]", "", hospital["phone"] or "")
                     if phone:
-                        st.link_button(t("hospitals_phone", lang), f"tel:{phone}", icon=":material/call:")
+                        st.link_button(t("hospitals_phone", lang), f"tel:{phone}", icon=":material/call:",
+                                       width="stretch")
                     if hospital["website"]:
                         website = hospital["website"]
                         if not website.startswith(("http://", "https://")):
                             website = f"https://{website}"
-                        st.link_button("Website", website, icon=":material/open_in_new:")
+                        st.link_button("الموقع الإلكتروني" if rtl else "Website", website,
+                                       icon=":material/open_in_new:", width="stretch")
+                    # Directions open in the visitor's maps app; only the hospital's own position goes in the link.
+                    destination = f"{hospital['lat']},{hospital['lon']}"
+                    st.link_button(
+                        "Google Maps",
+                        "https://www.google.com/maps/dir/?" + urlencode({"api": 1, "destination": destination}),
+                        icon=":material/directions:", width="stretch",
+                    )
+                    st.link_button(
+                        "Apple Maps",
+                        "https://maps.apple.com/?" + urlencode({"daddr": destination, "q": hospital["name"]}),
+                        icon=":material/map:", width="stretch",
+                    )
                 if not phone or not hospital["website"]:
                     search_id = hashlib.sha1(
                         f"{hospital['name']}|{hospital['address']}".encode("utf-8")
@@ -175,13 +194,15 @@ if search:
                         web_page = next((item for item in web_results if item["url"]), None)
                         if not phone and web_phone:
                             clean_phone = re.sub(r"[^0-9+]", "", web_phone)
-                            st.markdown(f"**{t('hospitals_phone_candidates', lang)}:** [{web_phone}](tel:{clean_phone})")
+                            st.markdown(f"**{t('hospitals_phone_candidates', lang)}:** [⁦{web_phone}⁩](tel:{clean_phone})")  # isolate keeps digits left-to-right in Arabic
                         if not hospital["website"] and web_page:
                             st.link_button(web_page["title"], web_page["url"], icon=":material/open_in_new:")
                         source = next((item for item in web_results if item["phones"] and item["url"]), web_page)
-                        if source:
-                            st.caption(t("hospitals_contact_source", lang))
-                            st.link_button(t("hospitals_open_source", lang), source["url"], icon=":material/open_in_new:")
+                        if source:  # in Arabic this note and its button sit on the right
+                            with st.container(horizontal_alignment="right" if rtl else "left", gap="small"):
+                                st.caption(t("hospitals_contact_source", lang))
+                                st.link_button(t("hospitals_open_source", lang), source["url"],
+                                               icon=":material/open_in_new:")
                     else:
                         st.caption(t("hospitals_web_search_empty", lang))
         if not filtered:
