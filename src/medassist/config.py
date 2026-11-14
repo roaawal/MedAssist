@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
+    # Off: traces keep timings, token counts, models and scores, but prompts and answers are replaced by
+    # "[redacted]" before they leave the app. Turn on only for test accounts or synthetic eval runs.
+    langfuse_capture_content: bool = False
+
+    # Trust: check every cited sentence against its source with one extra model call per answer
+    claim_check_enabled: bool = True
+    claim_revise_enabled: bool = True   # if some are doubtful, correct them once and check again (2 more calls)
 
     # Chat behaviour
     session_history_turns: int = 12

@@ -365,9 +365,26 @@ def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> N
         st.switch_page("pages/2_RA_Specialist.py")
 
 
+def render_claim_check(check: dict | None, lang: str) -> None:
+    """Under an answer: whether each cited statement was found in its source, and which ones were not."""
+    if not check or not check.get("total"):
+        return
+    total, supported = check["total"], check.get("supported", 0)
+    if supported == total:
+        st.caption(":material/verified: " + t("claims_all_supported", lang).format(n=total))
+        return
+    doubtful = [c for c in check.get("claims", []) if c.get("verdict") != "supported"]
+    with st.expander(":material/info: " + t("claims_some_unsupported", lang).format(n=len(doubtful), total=total)):
+        st.caption(t("claims_unsupported_help", lang))
+        for c in doubtful:
+            cites = ", ".join(f"[{n}]" for n in c.get("cites", []))
+            st.markdown(f"- {c['text']} {cites} — *{t('claim_' + c['verdict'], lang)}*")
+
+
 def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int | None = None) -> None:
     """Extras saved with an answer: hospital link, further reading and the RA handoff (shown on past answers too)."""
     flags = flags or {}
+    render_claim_check(flags.get("claim_check"), lang)
     if flags.get("emergency"):
         with st.container(border=True):
             st.markdown(f"**:material/local_hospital: {t('emergency_find_hospital_hint', lang)}**")

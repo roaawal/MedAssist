@@ -53,6 +53,8 @@ python scripts/eval_run.py
 | Option | Use |
 |---|---|
 | `--only routing` / `--only retrieval` | Run one part |
+| `--only answers` | Claim check only: 20 questions (or `--limit N`) answered in all 3 languages, every cited sentence checked against its source |
+| `--answers 50` | Add the claim check to a full run, on 50 questions |
 | `--limit 10` | Quick check on the first 10 items of each set |
 | `--no-rewrite` | Search with the patient's own words only, no model calls |
 | `--reviewed-only` | Only clinician-approved questions |
@@ -66,4 +68,18 @@ languages; routing accuracy; missed emergencies; RA recall; and wrong handoffs t
 model could not be reached, the report starts with a warning, because those messages were decided by the
 keyword fallback instead.
 
+**Claim check (Phase 4):** the RA chat's answer writer answers each question with no patient data, then
+`verify.py` checks each sentence that cites a source against that source's text: supported, partial or
+unsupported. Only "supported" counts towards the target (at least 95%). A sentence that is only advice or a
+referral ("talk to your rheumatologist") is marked "advice": its citation is removed from the answer (in the app
+too) and it is not counted. The report shows how many there were; if that number jumps, read them, because a fact
+wrongly called advice would escape the check. Uncited sentences before a citation in the same paragraph or list
+are checked against it too. If any sentence is doubtful, the answer is corrected once and checked again, as in the
+app (`CLAIM_REVISE_ENABLED`); the score is for the answer the patient would see, and the JSON keeps the
+original next to it. The report lists the first 15 claims
+that were not supported, with the checker's reason; the saved JSON has every answer. Read some of them yourself:
+the checker is a model too, and a clinician should spot-check its verdicts before the number is trusted.
+
 **Cost:** one run makes about 100 routing calls plus, for 150 questions, 450 rewrite calls and 900 searches.
+The claim check makes 4 model calls and 1 search per answer, plus 2 calls for each answer that needs correcting:
+about 240–360 calls and 60 searches for the default 20 questions.

@@ -6,6 +6,8 @@
                                                ├─(RA possible, General)→ generate ──┤   (screening questions)
                                                └─→ retrieve → generate ─────────────┴→ persist → END
 
+`generate` is always followed by `verify`, which checks each cited sentence against its source (verify.py).
+
 `screen` matches fixed emergency phrases. `triage` is one model call that returns the route, the RA cues seen so
 far and the search query; either of them can declare an emergency.
 
@@ -310,6 +312,30 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
     return {"answer": answer, "flags": flags}
 
 
+def verify_node(state: ChatState, config: RunnableConfig) -> ChatState:
+    """Check each cited sentence against the source it cites. Best effort: a failed check never fails the turn."""
+    from medassist import verify
+
+    sources = state.get("sources") or []
+    s = get_settings()
+    if not s.claim_check_enabled or not sources:
+        return {}
+    flags = dict(state.get("flags") or {})
+    try:
+        result = verify.check_and_revise(state.get("answer", ""), sources, get_chat_model(temperature=0),
+                                         config=config, revise_once=s.claim_revise_enabled)
+    except Exception as exc:
+        log.warning("Claim check failed: %s", exc)
+        flags["claim_check"] = {"error": type(exc).__name__}
+        return {"flags": flags}
+    out: ChatState = {"flags": flags}
+    if result["answer"] != state.get("answer"):  # corrected, or citations taken off advice sentences
+        out["answer"] = result["answer"]
+    if result["total"]:
+        flags["claim_check"] = {k: v for k, v in result.items() if k != "answer"}
+    return out
+
+
 def persist(state: ChatState, config: RunnableConfig) -> ChatState:
     with session_scope() as db:
         repo.add_message(db, state["conversation_id"], "user", state["question"], language=state["language"])
@@ -353,6 +379,7 @@ def build_graph():
     g.add_node("handoff", handoff)
     g.add_node("retrieve", retrieve_node)
     g.add_node("generate", generate)
+    g.add_node("verify", verify_node)
     g.add_node("persist", persist)
 
     g.add_edge(START, "screen")
@@ -363,7 +390,8 @@ def build_graph():
         "emergency": "emergency", "handoff": "handoff", "generate": "generate", "retrieve": "retrieve"})
     g.add_edge("handoff", "persist")
     g.add_edge("retrieve", "generate")
-    g.add_edge("generate", "persist")
+    g.add_edge("generate", "verify")
+    g.add_edge("verify", "persist")
     g.add_edge("persist", END)
     return g.compile()
 
@@ -398,7 +426,7 @@ def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en") -> 
 def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str) -> ChatState:
     import time
 
-    from medassist.observability import span, track
+    from medassist.observability import score_trace, span, track
 
     # The conversation must belong to this patient and this chat (never read or write someone else's thread).
     with session_scope() as db:
@@ -431,6 +459,12 @@ def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: in
         sources_kb=sum(1 for s in sources if s.get("origin") == "kb"),
         sources_web=sum(1 for s in sources if s.get("origin") == "web"),
         sources_corroborating=sum(len(s.get("also_cited") or []) for s in sources),
+        claims_total=(flags.get("claim_check") or {}).get("total", 0),
+        claims_supported=(flags.get("claim_check") or {}).get("supported", 0),
         latency_ms=int((time.perf_counter() - started) * 1000),
     )
+    check = flags.get("claim_check") or {}
+    if check.get("rate") is not None:
+        score_trace(cfg, "claims_supported", check["rate"],
+                    comment=f"{check['supported']} of {check['total']} cited claims supported")
     return out

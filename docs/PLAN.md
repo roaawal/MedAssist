@@ -119,7 +119,7 @@ Not part of this plan. Consider it only after Phase 7, and only if suitable data
 | **1. Routing and uploads** (2–3 weeks) | Routing step with gpt-4.1-mini; RA handoff with summary; General chat stops answering RA; uploads move to the RA chat; wider emergency phrases | The routing table above works in all three languages |
 | **2. Evaluation set** (2–3 weeks) | 150 questions × 3 languages with expected source and route; 100 emergency and look-alike messages; a script that scores the system | A baseline number exists for every target in section 7. How to run it: `data/eval/README.md` |
 | **3. Documents and evidence** (3–4 weeks) | Type detection, confirmation step, lab time series, report findings, RA evidence summary, doctor-report score | A patient can upload a lab report and see it reflected in answers and the report |
-| **4. Trust** (2 weeks) | Claim-versus-source check on every answer; Langfuse tracing on | At least 95% of cited claims supported |
+| **4. Trust** (2 weeks) | Claim-versus-source check on every answer; Langfuse tracing on | At least 95% of cited claims supported. How to measure it: `python scripts/eval_run.py --only answers` |
 | **5. Fine-tuning** (3–4 weeks) | Generate data, train Model A, then Model B, compare with the Phase 2 baseline | Both meet their acceptance lines in section 3 |
 | **6. Pilot** (4+ weeks) | One rheumatology clinic, consenting patients, weekly review of failures | Real questions feed the second training round |
 | **7. Production** | Azure hosting with https, managed Postgres, managed-identity sign-in, scheduled knowledge-base refresh | The app no longer depends on one PC |

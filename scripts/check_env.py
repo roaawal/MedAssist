@@ -81,7 +81,10 @@ def static_checks(s) -> None:
         line(OK if ai else OFF, "Application Insights", "configured" if ai else "no telemetry")
 
     line(OK if s.web_search_enabled else OFF, "Web search (Tavily)", "configured" if s.web_search_enabled else "")
-    line(OK if s.langfuse_enabled else OFF, "Langfuse", "configured" if s.langfuse_enabled else "")
+    line(OK if s.langfuse_enabled else OFF, "Langfuse",
+         ("configured, prompts and answers SENT (LANGFUSE_CAPTURE_CONTENT=true)" if s.langfuse_capture_content
+          else "configured, prompts and answers redacted") if s.langfuse_enabled else "")
+    line(OK if s.claim_check_enabled else OFF, "Claim check", "on" if s.claim_check_enabled else "")
 
 
 def ping(name: str, fn) -> None:
