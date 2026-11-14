@@ -239,8 +239,20 @@ def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
                         )
 
 
-def render_flags(flags: dict | None, lang: str) -> None:
-    """Extras saved with an answer: further-reading links and the RA-chat suggestion (shown on past answers too)."""
+def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> None:
+    """Button that opens a new RA conversation carrying the summary of what was said in the General chat."""
+    from medassist.graphs.chat import open_ra_conversation
+
+    if st.button(t("handoff_continue", lang), key=f"handoff-{key}", type="primary", icon=":material/arrow_forward:"):
+        opened = st.session_state.setdefault("ra_handoffs", {})  # one RA conversation per handoff answer
+        if key not in opened:
+            opened[key] = open_ra_conversation(patient_id, flags.get("handoff_summary", ""), lang)
+        st.session_state["conversation_id_ra"] = opened[key]
+        st.switch_page("pages/2_RA_Specialist.py")
+
+
+def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int | None = None) -> None:
+    """Extras saved with an answer: hospital link, further reading and the RA handoff (shown on past answers too)."""
     flags = flags or {}
     if flags.get("emergency"):
         with st.container(border=True):
@@ -255,12 +267,15 @@ def render_flags(flags: dict | None, lang: str) -> None:
             for r in flags["further_reading"]:
                 st.markdown(f"- [{r['title']}]({r['url']}) — {r['publisher']}")
     if flags.get("suggest_specialist") == "ra":
-        st.info("🦴 " + ("جرّب محادثة أخصائي الروماتويد" if lang.startswith("ar") else
-                         "Consider continuing in the Rheumatoid Arthritis Specialist chat."))
-        try:
-            st.page_link("pages/2_RA_Specialist.py", label=t("ra_chat", lang))
-        except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
-            pass
+        with st.container(border=True):
+            st.markdown(f"**:material/medical_information: {t('handoff_hint', lang)}**")
+            try:
+                if patient_id and key:
+                    _continue_in_ra_chat(patient_id, flags, lang, key)
+                else:
+                    st.page_link("pages/2_RA_Specialist.py", label=t("ra_chat", lang))
+            except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
+                pass
 
 
 def render_sources(sources: list[dict], lang: str) -> None:
@@ -394,18 +409,19 @@ def render_chat(mode: str, lang: str) -> None:
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
-    _render_patient_upload(user.patient_id, lang, mode)
+    if mode == "ra":  # test results and reports are uploaded in the RA chat only
+        _render_patient_upload(user.patient_id, lang, mode)
 
     with session_scope() as db:
         messages = repo.recent_messages(db, conversation_id, 200)
-        history = [(m.role, m.content, m.citations or [], m.flags or {}) for m in messages]
+        history = [(m.id, m.role, m.content, m.citations or [], m.flags or {}) for m in messages]
 
-    for i, (role, content, cites, flags) in enumerate(history):
+    for message_id, role, content, cites, flags in history:
         with st.chat_message(role):
-            render_text(content, f"msg-{i}")
+            render_text(content, f"msg-{message_id}")
             if role == "assistant":
                 render_sources(cites, lang)
-                render_flags(flags, lang)
+                render_flags(flags, lang, key=f"msg-{message_id}", patient_id=user.patient_id)
 
     joint_marks = _render_joint_map(conversation_id, lang) if mode == "ra" else {}
     if prompt := st.chat_input(t("ask", lang)):
@@ -445,3 +461,5 @@ def render_chat(mode: str, lang: str) -> None:
                 db.get(Conversation, conversation_id).title = prompt[:60]
         if joint_marks:
             st.session_state[f"ra_joint_map_{conversation_id}"] = {"marks": {}, "clicks": {}}
+        if result.get("flags", {}).get("suggest_specialist"):
+            st.rerun()  # redraw from saved history so the handoff button has a stable key and works on first click

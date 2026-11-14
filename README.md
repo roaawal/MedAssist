@@ -31,16 +31,23 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 ## Chat graph
 
 ```
-START → screen ─┬─(emergency)→ emergency ──────────────────────────────────┐
-                └─→ load_context → rewrite_query → retrieve → generate ────┴→ persist → END
+START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
+                └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
+                                           ├─(RA, General chat)→ handoff ───────┤
+                                           ├─(RA possible, General)→ generate ──┤
+                                           └─→ retrieve → generate ─────────────┴→ persist → END
 ```
 
-- **screen**: detects the language/dialect and runs the emergency regex screen, with no network calls.
-- **load_context**: loads the profile, history, long-term memories, recent messages and extracted documents.
-- **rewrite_query**: turns the question into a standalone English query, so Arabic questions can search English sources.
+- **screen**: detects the language/dialect and matches fixed emergency phrases, with no network calls.
+- **load_context**: loads the profile, history, long-term memories, recent messages and the RA cues saved earlier in the conversation. Uploaded documents are loaded in the RA chat only.
+- **triage**: one model call returning the route (`emergency`, `ra`, `ra_possible`, `see_doctor`, `self_care`), the RA cues seen so far and a standalone English search query. If the model gives no usable answer, fixed RA phrases decide.
+- **emergency**: reached from a fixed phrase or from triage; shows the emergency message and the nearest-hospital link.
+- **handoff** (General chat): when the patient's own symptoms may be RA, or they say they have RA, the General chat stops explaining and offers a button that opens an RA conversation starting with a summary of what they said. General questions about RA, its tests or medicines are still answered in the General chat.
 - **retrieve**: searches the knowledge base. General chat also searches trusted websites; RA chat only does when its knowledge base returns little.
-- **generate**: applies the safety prompt, mode prompt, language instruction and cited context. It adds an RA-specialist hint when the message shows RA cues.
+- **generate**: applies the safety prompt, mode prompt, language instruction and cited context. For `ra_possible` it asks screening questions only; for `see_doctor` it advises booking a visit.
 - **persist**: saves both messages with their citations and flags, then extracts long-term memory facts (best-effort).
+
+The roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 

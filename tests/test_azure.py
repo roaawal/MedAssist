@@ -419,7 +419,7 @@ def test_chat_turn_telemetry_has_no_text(monkeypatch):
         p = register_patient(db, "tele@x.test", "pw-123456", "T")
         conv = repo.create_conversation(db, p.id, ChatType.ra)
         pid, code, cid = p.id, p.patient_code, conv.id
-    model = FakeListChatModel(responses=["Answer [1]", "[]"])
+    model = FakeListChatModel(responses=['{"route": "self_care", "ra_cues": [], "search_query": "knee pain"}', "Answer [1]", "[]"])
     monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
     monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
     monkeypatch.setattr(chat, "web_search", lambda q: [])
@@ -430,3 +430,26 @@ def test_chat_turn_telemetry_has_no_text(monkeypatch):
     assert name == "chat_turn" and dims["mode"] == "ra" and "latency_ms" in dims
     flat = " ".join(str(v) for v in dims.values())
     assert "Sara" not in flat and code not in flat and "Answer" not in flat
+
+
+def test_ranker_refusal_pauses_it_instead_of_retrying_every_search(events):
+    """A used-up free quota answers 402 every time; after the first, skip the ranker instead of paying two calls."""
+    from azure.core.exceptions import HttpResponseError
+
+    st = make_store(semantic=True)
+    st.index_client.created = object()
+    calls = []
+
+    def search(**kw):
+        calls.append(kw.get("query_type"))
+        if kw.get("query_type") == "semantic":
+            err = HttpResponseError(message="quota")
+            err.status_code = 402
+            raise err
+        return [{"content": "x", "@search.score": 0.03}]
+
+    st.search_client.search = search
+    for _ in range(3):
+        st.similarity_search_with_relevance_scores("q")
+    assert calls == ["semantic", None, None, None]
+    assert len(events) == 1

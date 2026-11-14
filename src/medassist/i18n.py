@@ -153,6 +153,12 @@ UI: dict[str, dict[str, str]] = {
         "ar": "محتاج تروح الطوارئ؟ اعرف أقرب مستشفى ليك.",
     },
     "emergency_find_hospital": {"en": "Find the nearest hospital", "ar": "اعرف أقرب مستشفى"},
+    "handoff_hint": {
+        "en": "Continue in the Rheumatoid Arthritis Specialist chat. What you described here is carried over.",
+        "ar": "كمّل في محادثة أخصائي الروماتويد. اللي وصفته هنا هيتنقل معاك.",
+    },
+    "handoff_continue": {"en": "Continue in the RA chat", "ar": "كمّل في محادثة الروماتويد"},
+    "handoff_title": {"en": "From the General chat", "ar": "من المحادثة العامة"},
     "hospitals_use_my_location": {"en": "Use my current location", "ar": "استخدم موقعي الحالي"},
     "hospitals_locating": {"en": "Waiting for location access…", "ar": "في انتظار السماح بالوصول للموقع…"},
     "hospitals_my_location": {"en": "your current location", "ar": "موقعك الحالي"},

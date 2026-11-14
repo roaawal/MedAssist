@@ -1,4 +1,7 @@
-"""End-to-end graph run with a fake LLM and stubbed retrieval (no network)."""
+"""End-to-end graph runs with a fake LLM and stubbed retrieval (no network)."""
+import json
+import uuid
+
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
@@ -14,7 +17,7 @@ from medassist.rag.retriever import Source
 def patient():
     init_db()
     with session_scope() as db:
-        p = register_patient(db, f"g{id(object())}@x.test", "pw-123456", "G")
+        p = register_patient(db, f"g{uuid.uuid4().hex[:10]}@x.test", "pw-123456", "G")
         conv = repo.create_conversation(db, p.id, ChatType.general)
         return p.id, p.patient_code, conv.id
 
@@ -24,34 +27,218 @@ def _fake(responses):
     return lambda temperature=None: model
 
 
-def test_general_turn_with_specialist_hint(monkeypatch, patient):
+def _triage(route, cues=(), query="q", summary=""):
+    return json.dumps({"route": route, "ra_cues": list(cues), "search_query": query, "summary": summary})
+
+
+def _no_search(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("no search may run on this route")
+
+    monkeypatch.setattr(chat, "retrieve", boom)
+    monkeypatch.setattr(chat, "web_search", boom)
+
+
+def test_small_illness_is_answered_with_web_search(monkeypatch, patient):
     pid, code, cid = patient
     monkeypatch.setattr(chat, "get_chat_model", _fake([
-        "Morning stiffness can be a sign of inflammation [1].",
+        _triage("self_care", query="common cold home care"), "Rest and fluids help a cold [1].", "[]"]))
+    searched = []
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="Common cold", snippet="...")])
+    monkeypatch.setattr(chat, "web_search", lambda q: searched.append(q) or [])
+
+    out = chat.run_chat("general", pid, code, cid, "I have a cold, what helps?")
+    assert "Rest and fluids" in out["answer"]
+    assert searched == ["common cold home care"]
+    assert out["flags"]["route"] == "self_care" and "suggest_specialist" not in out["flags"]
+
+
+def test_ra_symptoms_hand_off_without_answering_or_searching(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake([
+        _triage("ra", ["morning_stiffness_30min", "small_joint_swelling", "symmetric_joints"],
+                summary="Stiff, swollen fingers on both hands every morning for 2 months."),
         '[{"fact": "Morning stiffness in both hands for 2 months", "category": "symptom"}]',
     ]))
-    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="RA overview", snippet="...")])
-    monkeypatch.setattr(chat, "web_search", lambda q: [])
+    _no_search(monkeypatch)
 
-    out = chat.run_chat("general", pid, code, cid,
-                        "I have morning stiffness and swollen knuckles on both hands for 2 months")
-    assert "inflammation" in out["answer"]
-    assert out["flags"].get("suggest_specialist") == "ra"
-    assert out["sources"][0]["title"] == "RA overview"
-
+    out = chat.run_chat("general", pid, code, cid, "my fingers are stiff in the morning and swollen, both hands")
+    assert out["answer"] == chat.HANDOFF_MESSAGES["en"]
+    assert out["sources"] == []
+    assert out["flags"]["suggest_specialist"] == "ra"
+    assert out["flags"]["handoff_summary"].startswith("Stiff, swollen fingers")
     with session_scope() as db:
         assert [m.role for m in repo.recent_messages(db, cid, 10)] == ["user", "assistant"]
         assert repo.recent_memories(db, pid, 10)[0].category == "symptom"
 
 
-def test_emergency_short_circuits(monkeypatch, patient):
+def test_patient_with_ra_hands_off_in_their_language(monkeypatch, patient):
     pid, code, cid = patient
-    monkeypatch.setattr(chat, "get_chat_model", _fake(["[]"]))
+    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("ra"), "[]"]))
+    _no_search(monkeypatch)
+    out = chat.run_chat("general", pid, code, cid, "دكتور الروماتيزم كتبلي ميثوتركسات، اخده ازاي؟")
+    assert out["answer"] in (chat.HANDOFF_MESSAGES["ar"], chat.HANDOFF_MESSAGES["ar-eg"])
 
-    def boom(*a, **k):
-        raise AssertionError("retrieval must not run during an emergency")
 
-    monkeypatch.setattr(chat, "retrieve", boom)
+@pytest.mark.parametrize("question", ["what is methotrexate?", "what is rheumatoid factor?",
+                                      "what is rheumatoid arthritis?"])
+def test_knowledge_questions_about_ra_are_answered_in_general(monkeypatch, patient, question):
+    """Even if the model fails, disease, test and medicine names alone never trigger the handoff."""
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake(["not json", "It is a medicine used for several conditions [1].",
+                                                       "[]"]))
+    searched = []
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: searched.append(q) or [])
+    out = chat.run_chat("general", pid, code, cid, question)
+    assert "suggest_specialist" not in out["flags"] and out["flags"]["route"] == "self_care"
+    assert searched, "the General chat should search the web for these"
+
+
+def test_one_cue_asks_screening_questions_then_cues_add_up(monkeypatch, patient):
+    pid, code, cid = patient
+    seen = []
+
+    class Model:
+        def __init__(self, replies):
+            self.replies = list(replies)
+
+        def invoke(self, msgs, config=None):
+            seen.append(msgs[0].content)
+            return type("R", (), {"content": self.replies.pop(0)})()
+
+    model = Model([_triage("ra_possible", ["small_joint_pain"]), "Which joints, and for how long?", "[]",
+                   _triage("ra", ["symmetric_joints"], summary="Both hands, 8 weeks."), "[]"])
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    _no_search(monkeypatch)
+
+    first = chat.run_chat("general", pid, code, cid, "my finger joints hurt")
+    assert first["answer"] == "Which joints, and for how long?"
+    assert first["flags"]["route"] == "ra_possible" and first["flags"]["ra_cues"] == ["small_joint_pain"]
+    assert "Do NOT explain rheumatoid arthritis" in seen[1]  # the answer prompt carried the screening instruction
+
+    second = chat.run_chat("general", pid, code, cid, "both hands, for 8 weeks")
+    assert "CUES ALREADY NOTED: small_joint_pain" in seen[3]  # the earlier cue was given back to triage
+    assert second["flags"]["ra_cues"] == ["small_joint_pain", "symmetric_joints"]
+    assert second["flags"]["suggest_specialist"] == "ra"
+
+
+def test_see_doctor_route_adds_the_instruction_and_flag(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("see_doctor"), "Please book a visit soon.", "[]"]))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+    out = chat.run_chat("general", pid, code, cid, "I've had a cough for five weeks and it's getting worse")
+    assert out["flags"]["see_doctor"] is True and out["flags"]["route"] == "see_doctor"
+
+
+def test_model_can_raise_an_emergency_the_phrases_missed(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("emergency"), "[]"]))
+    _no_search(monkeypatch)
+    question = "there is an elephant sitting on my ribs and my jaw aches"
+    assert not chat.screen_emergency(question).is_emergency
+    out = chat.run_chat("general", pid, code, cid, question)
+    assert out["flags"]["emergency"] is True and out["flags"]["categories"] == ["triage"]
+    assert "emergency" in out["answer"].lower()
+
+
+def test_emergency_phrase_short_circuits_before_any_model_call(monkeypatch, patient):
+    pid, code, cid = patient
+    calls = []
+
+    class Model:
+        def invoke(self, msgs, config=None):
+            calls.append(msgs[0].content)
+            return type("R", (), {"content": "[]"})()
+
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: Model())
+    _no_search(monkeypatch)
     out = chat.run_chat("general", pid, code, cid, "عندي ألم في الصدر ومش قادر اتنفس")
     assert out["flags"]["emergency"] is True
     assert "123" in out["answer"]
+    assert not any("triage step" in c for c in calls)  # routing model was never asked
+
+
+def test_broken_triage_falls_back_to_fixed_phrases(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake(["sorry, I cannot do that", "[]"]))
+    _no_search(monkeypatch)
+    out = chat.run_chat("general", pid, code, cid,
+                        "I have morning stiffness and swollen knuckles on both hands for 2 months")
+    assert out["flags"]["suggest_specialist"] == "ra"
+
+
+def test_ra_chat_answers_ra_and_never_hands_off(monkeypatch):
+    init_db()
+    with session_scope() as db:
+        p = register_patient(db, f"r{uuid.uuid4().hex[:10]}@x.test", "pw-123456", "R")
+        conv = repo.create_conversation(db, p.id, ChatType.ra)
+        pid, code, cid = p.id, p.patient_code, conv.id
+    monkeypatch.setattr(chat, "get_chat_model", _fake([
+        _triage("ra", query="methotrexate monitoring"), "Blood tests are checked regularly [1].", "[]"]))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="ACR guideline", snippet="..."),
+                                                               Source(title="EULAR", snippet="...")])
+    monkeypatch.setattr(chat, "web_search", lambda q: (_ for _ in ()).throw(AssertionError("KB was enough")))
+    out = chat.run_chat("ra", pid, code, cid, "what tests do I need on methotrexate?")
+    assert "Blood tests" in out["answer"] and len(out["sources"]) == 2
+    assert "suggest_specialist" not in out["flags"]
+
+
+def test_handoff_opens_an_ra_conversation_with_the_summary(patient):
+    pid, _, _ = patient
+    new_id = chat.open_ra_conversation(pid, "Stiff, swollen fingers on both hands for 2 months.", "en")
+    with session_scope() as db:
+        conv = db.get(chat.Conversation, new_id)
+        assert conv.chat_type == ChatType.ra and conv.patient_id == pid
+        first = repo.recent_messages(db, new_id, 5)[0]
+        assert first.role == "assistant" and "Stiff, swollen fingers" in first.content
+    arabic_id = chat.open_ra_conversation(pid, "", "ar")
+    with session_scope() as db:
+        assert "الروماتويد" in repo.recent_messages(db, arabic_id, 5)[0].content
+
+
+def test_documents_reach_only_the_ra_chat(patient):
+    pid, _, cid = patient
+    from medassist.db.models import Document, DocumentKind
+
+    with session_scope() as db:
+        db.add(Document(patient_id=pid, filename="cbc.pdf", content_type="application/pdf", storage_uri="x",
+                        kind=DocumentKind.lab_report, extracted_text="RF 80 IU/mL high"))
+        ra_id = repo.create_conversation(db, pid, ChatType.ra).id
+    general = chat.load_context({"mode": "general", "patient_id": pid, "conversation_id": cid})
+    ra = chat.load_context({"mode": "ra", "patient_id": pid, "conversation_id": ra_id})
+    assert general["patient_docs"] == []
+    assert any("cbc.pdf" in d for d in ra["patient_docs"])
+
+
+def test_message_blocked_by_content_filter_is_treated_as_emergency(monkeypatch):
+    from medassist.graphs import chat as chat_mod
+
+    class Blocked(Exception):
+        code = "content_filter"
+
+    class Model:
+        def invoke(self, *a, **k):
+            raise Blocked("The response was filtered due to the prompt triggering Azure OpenAI's content management policy")
+
+    monkeypatch.setattr(chat_mod, "get_chat_model", lambda **k: Model())
+    out = chat_mod.triage({"question": "something the filter blocks", "language": "en", "history": [],
+                           "prior_cues": []}, config={})
+    assert out["route"] == "emergency" and out["route_decided_by"] == "content_filter"
+
+
+def test_two_cues_go_to_the_ra_chat_even_if_the_model_holds_back(monkeypatch):
+    from medassist.graphs import chat as chat_mod
+
+    reply = ('{"route": "ra_possible", "ra_cues": ["small_joint_swelling", "symmetric_joints", "duration_6_weeks"],'
+             ' "search_query": "swollen wrists", "summary": "Both wrists swollen for 2 months."}')
+
+    class Model:
+        def invoke(self, *a, **k):
+            return type("R", (), {"content": reply})()
+
+    monkeypatch.setattr(chat_mod, "get_chat_model", lambda **k: Model())
+    out = chat_mod.triage({"question": "both my wrists are swollen for 2 months", "language": "en", "history": [],
+                           "prior_cues": []}, config={})
+    assert out["route"] == "ra" and out["route_decided_by"] == "cue_count"

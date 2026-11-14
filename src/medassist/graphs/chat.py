@@ -1,7 +1,13 @@
 """LangGraph consultation graph, shared by the General and RA specialist chats.
 
-    START → screen ─┬─(emergency)→ emergency ───────────────────────────────┐
-                    └─→ load_context → rewrite_query → retrieve → generate ─┴→ persist → END
+    START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
+                    └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
+                                               ├─(RA, General chat)→ handoff ───────┤
+                                               ├─(RA possible, General)→ generate ──┤   (screening questions)
+                                               └─→ retrieve → generate ─────────────┴→ persist → END
+
+`screen` matches fixed emergency phrases. `triage` is one model call that returns the route, the RA cues seen so
+far and the search query; either of them can declare an emergency.
 
 Session memory   = recent messages of this conversation (Postgres).
 Long-term memory = PatientMemory facts distilled by `persist` after each turn.
@@ -24,13 +30,15 @@ from medassist.config import get_settings
 from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
-from medassist.graphs.prompts import GENERAL_MODE_PROMPT, RA_MODE_PROMPT, REWRITE_PROMPT, SPECIALIST_HINT
+from medassist.graphs.prompts import (
+    GENERAL_MODE_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
+)
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
 from medassist.observability import run_config
 from medassist import colloquial
 from medassist.rag.retriever import Source, format_context, retrieve
-from medassist.safety import SAFETY_SYSTEM_PROMPT, emergency_message, ra_signal_score, screen_emergency
+from medassist.safety import SAFETY_SYSTEM_PROMPT, emergency_message, ra_symptom_score, screen_emergency
 from medassist.tools.glossary import load_glossary
 from medassist.tools.web_search import web_search
 
@@ -51,6 +59,11 @@ class ChatState(TypedDict, total=False):
     patient_docs: list[str]
     emergency: bool
     emergency_categories: list[str]
+    prior_cues: list[str]
+    route: str
+    ra_cues: list[str]
+    handoff_summary: str
+    route_decided_by: str  # model | keyword_fallback | keyword_override
     search_query: str
     term_hints: str
     sources: list[dict]
@@ -70,10 +83,11 @@ def screen(state: ChatState) -> ChatState:
 
 
 def emergency(state: ChatState) -> ChatState:
+    categories = state.get("emergency_categories") or ["triage"]  # "triage" = raised by the routing model
     return {
-        "answer": emergency_message(state["language"], state["emergency_categories"]),
+        "answer": emergency_message(state["language"], categories),
         "sources": [],
-        "flags": {"emergency": True, "categories": state["emergency_categories"]},
+        "flags": {"emergency": True, "categories": categories, "route": "emergency"},
     }
 
 
@@ -84,38 +98,115 @@ def load_context(state: ChatState) -> ChatState:
         profile = repo.patient_profile_dict(patient) if patient else {}
         profile["history"] = [f"{h.category}: {h.description}" for h in repo.list_history(db, state["patient_id"])[:20]]
         memories = [m.fact for m in repo.recent_memories(db, state["patient_id"], s.long_term_memory_items)]
-        history = [
-            {"role": m.role, "content": m.content}
-            for m in repo.recent_messages(db, state["conversation_id"], s.session_history_turns * 2)
-        ]
+        messages = repo.recent_messages(db, state["conversation_id"], 200)
+        history = [{"role": m.role, "content": m.content} for m in messages[-s.session_history_turns * 2:]]
+        # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
+        prior_cues = sorted({c for m in messages for c in (m.flags or {}).get("ra_cues", []) if c in RA_CUE_LABELS})
         docs = []
-        for d in repo.list_documents(db, state["patient_id"])[:5]:
-            if d.extracted_data or d.extracted_text:
-                summary = json.dumps(d.extracted_data, ensure_ascii=False) if d.extracted_data else d.extracted_text[:800]
-                docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {summary}")
-    return {"profile": profile, "memories": memories, "history": history, "patient_docs": docs}
+        if state["mode"] == "ra":  # test results and reports belong to the RA chat only
+            for d in repo.list_documents(db, state["patient_id"])[:5]:
+                if d.extracted_data or d.extracted_text:
+                    summary = (json.dumps(d.extracted_data, ensure_ascii=False) if d.extracted_data
+                               else d.extracted_text[:800])
+                    docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {summary}")
+    return {"profile": profile, "memories": memories, "history": history, "patient_docs": docs,
+            "prior_cues": prior_cues}
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:
     return [HumanMessage(h["content"]) if h["role"] == "user" else AIMessage(h["content"]) for h in history]
 
 
-def rewrite_query(state: ChatState, config: RunnableConfig) -> ChatState:
-    question = state["question"]
-    if not state.get("history") and state["language"] == "en":
-        return {"search_query": question, "term_hints": ""}
-    hints = colloquial.hint_block(question)
-    system = REWRITE_PROMPT + (
-        f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
-    msgs = [SystemMessage(system), *_history_messages(state["history"][-6:]), HumanMessage(question)]
+def _parse_triage(text: str) -> dict:
+    """The JSON object from the model's reply, or {} when it is missing or malformed."""
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if not match:
+        return {}
     try:
-        q = str(get_chat_model(temperature=0).invoke(msgs, config=config).content).strip()
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _keyword_route(text: str) -> str:
+    """Fallback routing from fixed RA phrases, used when the model gives no usable answer."""
+    score = ra_symptom_score(text)
+    return "ra" if score >= 2 else "ra_possible" if score == 1 else "self_care"
+
+
+def _content_filtered(exc: Exception) -> bool:
+    """True when Azure OpenAI refused the prompt because of its content filter."""
+    return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
+
+
+def triage(state: ChatState, config: RunnableConfig) -> ChatState:
+    """One model call: where this message should go, which RA cues the conversation shows, and what to search for."""
+    question = state["question"]
+    history = state.get("history") or []
+    prior = list(state.get("prior_cues") or [])
+    hints = colloquial.hint_block(question)
+    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+        f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
+    msgs = [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)]
+    try:
+        data = _parse_triage(str(get_chat_model(temperature=0).invoke(msgs, config=config).content))
     except Exception as exc:
-        log.warning("Query rewrite failed: %s", exc)
-        q = ""
-    if not q:  # no model answer: search with the question plus the English terms we recognised
-        q = " ".join([question, *colloquial.english_terms(question)])
-    return {"search_query": q, "term_hints": hints}
+        if _content_filtered(exc):
+            # Azure's safety filter blocks self-harm and violence. For a patient message that is itself a red flag,
+            # so show the emergency help rather than a normal answer.
+            log.warning("Triage message blocked by the content filter; treating it as an emergency")
+            return {"route": "emergency", "ra_cues": sorted(set(prior) & set(RA_CUE_LABELS)), "search_query": question,
+                    "term_hints": hints, "handoff_summary": "", "route_decided_by": "content_filter"}
+        log.warning("Triage failed: %s", exc)
+        data = {}
+
+    convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
+    decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
+    route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
+    if route in ("self_care", "see_doctor") and ra_symptom_score(convo_text) >= 2:
+        route, decided_by = "ra", "keyword_override"  # fixed symptom phrases stay as a second opinion for RA
+    reported = data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else []
+    cues = sorted({c for c in [*prior, *reported] if c in RA_CUE_LABELS})
+    if route == "ra_possible" and len(cues) >= 2:
+        route, decided_by = "ra", "cue_count"  # rule: two or more cues go to the RA chat, enforced here
+    query = str(data.get("search_query") or "").strip()
+    if not query:  # no model answer: search with the question plus the English terms we recognised
+        query = " ".join([question, *colloquial.english_terms(question)])
+    return {"route": route, "ra_cues": cues, "search_query": query, "term_hints": hints,
+            "handoff_summary": str(data.get("summary") or "").strip(), "route_decided_by": decided_by}
+
+
+HANDOFF_MESSAGES = {
+    "en": (
+        "Joint symptoms like these, and questions about rheumatoid arthritis, are handled in the "
+        "**Rheumatoid Arthritis Specialist chat**. This chat only covers minor everyday illnesses.\n\n"
+        "In the specialist chat the answers come from rheumatology guidelines, and you can mark your painful "
+        "joints and upload test results. This is not a diagnosis; a rheumatologist is the right doctor to assess it."
+    ),
+    "ar": (
+        "أعراض المفاصل من هذا النوع، والأسئلة عن التهاب المفاصل الروماتويدي، مكانها **محادثة أخصائي الروماتويد**. "
+        "هذه المحادثة مخصصة للأمراض البسيطة اليومية فقط.\n\n"
+        "في محادثة الأخصائي تعتمد الإجابات على إرشادات أمراض الروماتيزم، ويمكنك تحديد المفاصل المؤلمة ورفع نتائج "
+        "التحاليل. هذا ليس تشخيصاً؛ طبيب الروماتيزم هو المختص بتقييم الحالة."
+    ),
+    "ar-eg": (
+        "أعراض المفاصل اللي زي دي، والأسئلة عن الروماتويد، مكانها **محادثة أخصائي الروماتويد**. "
+        "المحادثة دي للأمراض البسيطة اليومية بس.\n\n"
+        "في محادثة الأخصائي الإجابات معتمدة على إرشادات أمراض الروماتيزم، وتقدر تحدد المفاصل اللي بتوجعك وترفع "
+        "نتايج التحاليل. ده مش تشخيص؛ دكتور الروماتيزم هو اللي يقيّم الحالة."
+    ),
+}
+
+
+def handoff(state: ChatState) -> ChatState:
+    """General chat only: no RA answer and no web search here; point the patient to the RA chat."""
+    return {
+        "answer": HANDOFF_MESSAGES.get(state["language"], HANDOFF_MESSAGES["en"]),
+        "sources": [],
+        "flags": {"route": "ra", "suggest_specialist": "ra", "ra_cues": state.get("ra_cues", []),
+                  "handoff_summary": state.get("handoff_summary", "")},
+    }
 
 
 def retrieve_node(state: ChatState) -> ChatState:
@@ -166,11 +257,16 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
     mode_prompt = GENERAL_MODE_PROMPT if state["mode"] == "general" else RA_MODE_PROMPT
     flags = dict(state.get("flags") or {})
 
-    convo_text = " ".join([h["content"] for h in state.get("history", []) if h["role"] == "user"] + [state["question"]])
+    route = state.get("route", "self_care")
     extra = ""
-    if state["mode"] == "general" and ra_signal_score(convo_text) >= 2:
-        extra = SPECIALIST_HINT
-        flags["suggest_specialist"] = "ra"
+    if state["mode"] == "general":
+        flags["route"] = route
+        flags["ra_cues"] = state.get("ra_cues", [])  # saved so cues add up across the conversation
+        if route == "ra_possible":
+            extra = RA_SCREENING_PROMPT
+        elif route == "see_doctor":
+            extra = SEE_DOCTOR_PROMPT
+            flags["see_doctor"] = True
 
     sources = [Source(**s) for s in state.get("sources", [])]
     profile = {k: v for k, v in (state.get("profile") or {}).items() if k not in ("name",)}
@@ -216,6 +312,17 @@ def _after_screen(state: ChatState) -> str:
     return "emergency" if state.get("emergency") else "load_context"
 
 
+def _after_triage(state: ChatState) -> str:
+    route = state.get("route")
+    if route == "emergency":
+        return "emergency"
+    if state["mode"] == "general" and route == "ra":
+        return "handoff"
+    if state["mode"] == "general" and route == "ra_possible":
+        return "generate"  # screening questions only: no knowledge-base or web search
+    return "retrieve"
+
+
 # ---------------- graph ----------------
 @lru_cache
 def build_graph():
@@ -223,7 +330,8 @@ def build_graph():
     g.add_node("screen", screen)
     g.add_node("emergency", emergency)
     g.add_node("load_context", load_context)
-    g.add_node("rewrite_query", rewrite_query)
+    g.add_node("triage", triage)
+    g.add_node("handoff", handoff)
     g.add_node("retrieve", retrieve_node)
     g.add_node("generate", generate)
     g.add_node("persist", persist)
@@ -231,12 +339,41 @@ def build_graph():
     g.add_edge(START, "screen")
     g.add_conditional_edges("screen", _after_screen, {"emergency": "emergency", "load_context": "load_context"})
     g.add_edge("emergency", "persist")
-    g.add_edge("load_context", "rewrite_query")
-    g.add_edge("rewrite_query", "retrieve")
+    g.add_edge("load_context", "triage")
+    g.add_conditional_edges("triage", _after_triage, {
+        "emergency": "emergency", "handoff": "handoff", "generate": "generate", "retrieve": "retrieve"})
+    g.add_edge("handoff", "persist")
     g.add_edge("retrieve", "generate")
     g.add_edge("generate", "persist")
     g.add_edge("persist", END)
     return g.compile()
+
+
+HANDOFF_INTRO = {
+    "en": (
+        "**Carried over from your General chat:** {summary}\n\n"
+        "You can mark the joints that hurt or are swollen on the joint map below, upload test results "
+        "(for example RF, anti-CCP, ESR, CRP or a scan report), and ask your questions here."
+    ),
+    "ar": (
+        "**منقول من المحادثة العامة:** {summary}\n\n"
+        "تقدر تحدد المفاصل اللي بتوجعك أو الوارمة على خريطة المفاصل تحت، وترفع نتايج التحاليل "
+        "(زي RF و anti-CCP و ESR و CRP أو تقرير الأشعة)، وتسأل أسئلتك هنا."
+    ),
+}
+HANDOFF_NO_SUMMARY = {"en": "you asked about joint symptoms or rheumatoid arthritis.",
+                      "ar": "سألت عن أعراض في المفاصل أو عن الروماتويد."}
+
+
+def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en") -> int:
+    """Start an RA conversation that opens with what the patient already said in the General chat."""
+    lang = "ar" if (detect_language(summary) if summary else ui_lang).startswith("ar") else "en"
+    title = {"en": "From the General chat", "ar": "من المحادثة العامة"}[lang]
+    intro = HANDOFF_INTRO[lang].format(summary=summary or HANDOFF_NO_SUMMARY[lang])
+    with session_scope() as db:
+        conv = repo.create_conversation(db, patient_id, ChatType.ra, title=title)
+        repo.add_message(db, conv.id, "assistant", intro, language=lang, flags={"handoff_intro": True})
+        return conv.id
 
 
 def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str) -> ChatState:
@@ -270,7 +407,8 @@ def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: in
     track(
         "chat_turn", mode=mode, language=out.get("language", ""), emergency=bool(flags.get("emergency")),
         emergency_categories=",".join(flags.get("categories", [])),
-        specialist_suggested=flags.get("suggest_specialist", ""),
+        specialist_suggested=flags.get("suggest_specialist", ""), route=flags.get("route", ""),
+        ra_cue_count=len(flags.get("ra_cues", [])),
         sources_kb=sum(1 for s in sources if s.get("origin") == "kb"),
         sources_web=sum(1 for s in sources if s.get("origin") == "web"),
         sources_corroborating=sum(len(s.get("also_cited") or []) for s in sources),

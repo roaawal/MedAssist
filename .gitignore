@@ -9,3 +9,6 @@ __pycache__/
 
 # Manually downloaded publisher PDFs (copyrighted; keep out of version control)
 data/sources/files/
+
+# Evaluation run outputs (may quote patient-style test messages and model answers)
+data/eval/results/

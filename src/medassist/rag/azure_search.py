@@ -10,6 +10,7 @@ Index design
 from __future__ import annotations
 
 import logging
+import time
 import re
 from typing import Any, Iterable
 
@@ -21,6 +22,9 @@ log = logging.getLogger(__name__)
 
 VECTOR_PROFILE = "hnsw-cosine"
 SEMANTIC_CONFIG = "medassist-semantic"
+# 402/403 = the ranker is refused (free monthly quota used up, or plan without it). Stop asking for a while.
+RANKER_REFUSED = (402, 403)
+RANKER_PAUSE_SECONDS = 3600
 
 # metadata keys stored as their own filterable / facetable fields
 FILTER_FIELDS = ("specialty", "topic", "source_code", "publisher", "doc_type", "tier", "audience", "language", "kb")
@@ -120,6 +124,7 @@ class AzureAISearchStore(VectorStore):
         self._embeddings = embeddings
         self.credential = credential
         self.semantic_ranker = semantic_ranker
+        self._ranker_paused_until = 0.0
         self._index_client = index_client
         self._search_client = search_client
         self._index_ready = False
@@ -209,7 +214,7 @@ class AzureAISearchStore(VectorStore):
             filter=filter,
             select=["content", *FILTER_FIELDS, *TEXT_FIELDS, *PLAIN_FIELDS, *INT_FIELDS],
         )
-        if not self.semantic_ranker:
+        if not self.semantic_ranker or time.monotonic() < self._ranker_paused_until:
             return self._collect(self.search_client.search(**base))
 
         semantic = dict(base, query_type="semantic", semantic_configuration_name=SEMANTIC_CONFIG,
@@ -217,7 +222,12 @@ class AzureAISearchStore(VectorStore):
         try:
             raw = list(self.search_client.search(**semantic))
         except HttpResponseError as exc:
-            log.warning("Semantic ranker request rejected (%s); retrying without it", exc.status_code)
+            if exc.status_code in RANKER_REFUSED:
+                self._ranker_paused_until = time.monotonic() + RANKER_PAUSE_SECONDS
+                log.warning("Semantic ranker refused (%s, quota used up or not on this plan); searching without it "
+                            "for the next %d minutes", exc.status_code, RANKER_PAUSE_SECONDS // 60)
+            else:
+                log.warning("Semantic ranker request rejected (%s); retrying without it", exc.status_code)
             _fallback_event("rejected", status=exc.status_code, index=self.index_name)
             return self._collect(self.search_client.search(**base))
         if raw and all(r.get("@search.reranker_score") is None for r in raw):
