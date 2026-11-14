@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 
 import streamlit as st
@@ -158,24 +159,56 @@ def require_role(lang: str, *roles: Role) -> CurrentUser:
     return user
 
 
-def render_document_data(data: dict | None) -> None:
-    """Extracted fields (Document Intelligence key-value pairs), lab table, then technical details."""
+def render_document_data(data: dict | None, lang: str = "en") -> None:
+    """What was found in a document: lab values, radiology findings, notes, then technical details."""
     if not data:
         return
-    if data.get("fields"):
-        st.caption("Fields found on the document")
-        st.dataframe(data["fields"], width="stretch", hide_index=True)
+    ra_use = data.get("ra_use")
+    if ra_use == "image_not_read":
+        st.info(t("doc_scan_note", lang))
+        if data.get("dicom"):
+            d = data["dicom"]
+            st.caption(" · ".join(x for x in (d.get("modality"), d.get("body_part"), d.get("study_date")) if x))
+    elif ra_use == "not_used":
+        st.caption(t("doc_not_used", lang) + (f" ({data['description']})" if data.get("description") else ""))
+    elif ra_use == "no_text":
+        st.caption(t("doc_no_text", lang))
     if data.get("labs"):
-        st.caption("Lab results")
-        st.dataframe(data["labs"], width="stretch", hide_index=True)
-    rest = {k: v for k, v in data.items() if k not in ("fields", "labs")}
-    if rest.get("note"):
-        st.info(rest.pop("note"))
-    if rest.get("error"):
-        st.error(rest.pop("error"))
+        _lab_table(data["labs"], lang)
+    rad = data.get("radiology") or {}
+    if rad:
+        summary = rad.get("summary_en") if lang == "en" else rad.get("summary_ar")
+        if summary:
+            render_text(summary, f"rad-{id(data)}")
+        if rad.get("findings"):
+            st.caption(t("doc_findings", lang))
+            st.markdown("\n".join(
+                f"- **{f['finding'].replace('_', ' ')}** ({t('finding_' + f['status'], lang)})"
+                + (f": {f['location']}" if f.get("location") else "") for f in rad["findings"]))
+    if data.get("error"):
+        st.error(data["error"])
+    rest = {k: v for k, v in data.items()
+            if k not in ("labs", "radiology", "error", "ra_use", "detected", "description", "dicom",
+                         "labs_confirmed")}
     if rest:  # callers render this inside an expander, and Streamlit forbids nested expanders
         st.caption("Processing details")
         st.json(rest, expanded=False)
+
+
+def _lab_table(rows: list[dict], lang: str) -> None:
+    from medassist.labs import label
+
+    st.dataframe([{
+        t("col_test", lang): label(r.get("test_code"), r.get("test_name", ""), lang),
+        t("col_value", lang): r.get("value_text", ""),
+        t("col_unit", lang): r.get("unit", ""),
+        t("col_range", lang): r.get("reference_range", ""),
+        t("col_flag", lang): t(f"flag_{r.get('flag', 'unknown')}", lang),
+        t("col_date", lang): str(r.get("taken_on") or ""),
+    } for r in rows], width="stretch", hide_index=True)
+
+
+UPLOAD_KINDS = ("auto", "lab_report", "radiology_report", "scan_image", "medical_document")
 
 
 def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
@@ -189,7 +222,8 @@ def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
     max_mb = 25
     with st.expander(t("uploads", lang), expanded=False):
         with st.form(f"chat_upload_{mode}", clear_on_submit=True):
-            kind = st.selectbox(t("upload_type", lang), [k.value for k in DocumentKind], key=f"chat_upload_kind_{mode}")
+            kind = st.selectbox(t("upload_type", lang), UPLOAD_KINDS, key=f"chat_upload_kind_{mode}",
+                                format_func=lambda k: t("upload_auto" if k == "auto" else f"kind_{k}", lang))
             uploaded = st.file_uploader(
                 t("upload_file", lang), type=allowed, key=f"chat_upload_file_{mode}"
             )
@@ -207,36 +241,116 @@ def _render_patient_upload(patient_id: int, lang: str, mode: str) -> None:
                         st.error(t("upload_patient_missing", lang))
                     else:
                         content_type = uploaded.type or "application/octet-stream"
-                        uri = storage.save(patient.patient_code, uploaded.name, data, content_type)
-                        doc = Document(
-                            patient_id=patient_id,
-                            kind=DocumentKind(kind),
-                            filename=uploaded.name,
-                            content_type=content_type,
-                            storage_uri=uri,
-                        )
-                        processing.process(doc, data)
-                        db.add(doc)
-                        saved = True
+                        uri = None
+                        try:
+                            data, dicom_info = processing.prepare_upload(data, uploaded.name, content_type)
+                        except Exception as exc:  # e.g. not a readable DICOM file: store nothing
+                            st.error(str(exc))
+                        else:
+                            try:
+                                uri = storage.save(patient.patient_code, uploaded.name, data, content_type)
+                            except Exception:  # e.g. a wrong storage setting: tell the patient, keep the details in the log
+                                logging.getLogger(__name__).exception("Saving an upload failed")
+                                st.error(t("upload_storage_failed", lang))
+                        if uri:
+                            doc = Document(
+                                patient_id=patient_id,
+                                kind=DocumentKind.medical_document if kind == "auto" else DocumentKind(kind),
+                                filename=uploaded.name,
+                                content_type=content_type,
+                                storage_uri=uri,
+                            )
+                            processing.process(doc, data, auto_detect=kind == "auto", dicom_info=dicom_info)
+                            db.add(doc)
+                            saved = True
                 if saved:
                     st.success(t("upload_success", lang).format(filename=uploaded.name))
 
     with session_scope() as db:
         documents = repo.list_documents(db, patient_id)
+    for document in documents:
+        data = document.extracted_data or {}
+        if data.get("labs") and not data.get("labs_confirmed"):
+            _confirm_labs(document, lang, mode)
     if documents:
         with st.expander(t("uploaded_documents", lang), expanded=False):
             for document in documents:
                 with st.container(border=True):
                     st.markdown(
-                        f"**{document.uploaded_at:%Y-%m-%d} · {document.kind.value} · "
-                        f"{document.filename} · {document.status.value}**"
+                        f"**{document.uploaded_at:%Y-%m-%d} · {t('kind_' + document.kind.value, lang)} · "
+                        f"{document.filename}**"
                     )
-                    render_document_data(document.extracted_data)
+                    if document.kind.value in ("scan_image", "xray", "mri", "ultrasound") \
+                            and document.content_type.startswith("image/"):
+                        try:
+                            st.image(storage.load(document.storage_uri), width=320)
+                        except Exception:  # the stored file may be gone (local dev); the record still shows
+                            pass
+                    render_document_data(document.extracted_data, lang)
                     if document.extracted_text:
                         st.text_area(
                             "Extracted text", document.extracted_text[:5000], height=200,
                             disabled=True, key=f"chat_document_text_{mode}_{document.id}",
                         )
+
+
+def _confirm_labs(document, lang: str, mode: str) -> None:
+    """The patient checks and corrects values read from a lab report before they count anywhere."""
+    rows = document.extracted_data["labs"]
+    columns = {"test_name": t("col_test", lang), "value_text": t("col_value", lang), "unit": t("col_unit", lang),
+               "reference_range": t("col_range", lang), "taken_on": t("col_date", lang)}
+    with st.container(border=True):
+        st.markdown(f"**{t('labs_confirm_title', lang).format(filename=document.filename)}**")
+        st.caption(t("labs_confirm_help", lang))
+        edited = st.data_editor(
+            [{k: str(r.get(k) or "") for k in columns} for r in rows],
+            column_config={k: st.column_config.TextColumn(v) for k, v in columns.items()},
+            num_rows="dynamic", hide_index=True, width="stretch", key=f"labs_edit_{mode}_{document.id}",
+        )
+        from medassist import labs
+
+        if labs.consistency_notes(list(edited)):
+            st.warning(t("labs_check_values", lang))
+        if st.button(t("labs_confirm", lang), type="primary", key=f"labs_confirm_{mode}_{document.id}"):
+            n = confirm_lab_document(document.id, document.patient_id, list(edited))
+            st.toast(t("labs_confirmed", lang).format(n=n))
+            st.rerun()
+
+
+def confirm_lab_document(document_id: int, patient_id: int, rows: list[dict]) -> int:
+    """Save the patient's checked values as the time series and mark the document confirmed. Returns the count."""
+    from medassist import labs
+    from medassist.db.models import Document
+    from medassist.db.session import session_scope
+
+    with session_scope() as db:
+        doc = db.get(Document, document_id)
+        if doc is None or doc.patient_id != patient_id:  # only ever the signed-in patient's own document
+            raise PermissionError("This document does not belong to the signed-in patient.")
+        fallback = doc.uploaded_at.date()
+        saved = labs.save_confirmed(db, patient_id, doc.id, rows, fallback_date=fallback)
+        doc.extracted_data = {**doc.extracted_data, "labs_confirmed": True, "labs": [
+            {**{k: getattr(r, k) for k in ("test_code", "test_name", "value_text", "value_num", "unit",
+                                           "reference_range", "flag")},
+             "taken_on": str(r.taken_on or "")} for r in saved]}
+        return len(saved)
+
+
+def render_evidence(patient_id: int, lang: str) -> None:
+    """Toward / against / missing lists for RA. Never a verdict."""
+    from medassist import evidence
+    from medassist.db.session import session_scope
+
+    with session_scope() as db:
+        facts = evidence.gather(db, patient_id)
+    lists = evidence.summary(facts, lang)
+    with st.expander(t("evidence_title", lang), icon=":material/checklist:"):
+        cols = st.columns(3)
+        for col, key in zip(cols, ("toward", "against", "missing")):
+            with col:
+                st.markdown(f"**{t('evidence_' + key, lang)}**")
+                st.markdown("\n".join(f"- {x}" for x in lists[key]) or t("evidence_none", lang))
+        st.caption(t("evidence_note", lang))
 
 
 def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> None:
@@ -411,6 +525,7 @@ def render_chat(mode: str, lang: str) -> None:
     st.caption(t("disclaimer", lang))
     if mode == "ra":  # test results and reports are uploaded in the RA chat only
         _render_patient_upload(user.patient_id, lang, mode)
+        render_evidence(user.patient_id, lang)
 
     with session_scope() as db:
         messages = repo.recent_messages(db, conversation_id, 200)
@@ -442,6 +557,11 @@ def render_chat(mode: str, lang: str) -> None:
                 "these counts are not an ACR/EULAR score):\n- " + "\n- ".join(observations)
             )
         chat_prompt = prompt + joint_context
+        if joint_marks:  # keep the latest map so the evidence summary and doctor report can use it
+            from medassist.db.models import JointMapEntry
+
+            with session_scope() as db:
+                db.add(JointMapEntry(patient_id=user.patient_id, marks=joint_marks))
         with st.chat_message("user"):
             render_text(prompt, "new-question")
             if joint_marks:

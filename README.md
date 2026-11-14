@@ -15,10 +15,15 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | RA Specialist Chat: RA knowledge base, labs-aware, guideline-first, patient-reported joint symptom map | ✅ | `graphs/chat.py` (`mode="ra"`), `ui.py` |
 | Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
 | Emergency escalation (rule-based, EN/AR/Egyptian, checked before any LLM call) | ✅ | `safety.py` |
-| Patient document uploads (from either chat, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
-| Text extraction and LLM lab-value extraction | ✅ stage 1 | `documents/processing.py` |
-| OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
-| Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
+| Patient document uploads (RA chat only, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
+| Automatic type detection: lab report, written radiology report, scan image, other | ✅ | `documents/processing.py` |
+| Lab values matched to standard tests, checked and confirmed by the patient, kept as a time series | ✅ | `labs.py`, `pages/4_My_Results.py` |
+| Radiology report findings (erosions, synovitis, joint-space narrowing…) explained in plain words | ✅ | `documents/processing.py` |
+| DICOM uploads: personal tags removed before storage | ✅ | `documents/processing.py` |
+| RA evidence summary for the patient (toward / against / missing, never a verdict) | ✅ | `evidence.py` |
+| ACR/EULAR 2010 score, computed by code, in the doctor report only | ✅ | `evidence.py`, `reports/doctor_prep.py` |
+| OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ | `documents/docintel.py` |
+| Medical image analysis | ⛔ not planned | scan images are stored and shown only (see `docs/PLAN.md` section 5) |
 | Medical glossary (curated bilingual), used inside chat answers to explain terms | ✅ | `tools/glossary.py`, `data/glossary.json` |
 | Nearby hospitals (Azure Maps geocoding + POI search) | ✅ | `tools/hospitals.py`, `pages/7_Hospitals.py` |
 | Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |

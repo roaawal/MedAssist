@@ -24,7 +24,28 @@ def get_engine(url: str | None = None) -> Engine:
 
 
 def init_db(engine: Engine | None = None) -> None:
-    Base.metadata.create_all(engine or get_engine())
+    engine = engine or get_engine()
+    Base.metadata.create_all(engine)
+    _add_new_enum_values(engine)
+
+
+def _add_new_enum_values(engine: Engine) -> None:
+    """create_all makes new tables but never changes an existing PostgreSQL enum type; add new members here."""
+    if engine.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+
+    from medassist.db.models import DocumentKind
+
+    with engine.connect() as conn:
+        existing = set(conn.execute(text(
+            "SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'documentkind'"
+        )).scalars())
+    missing = [k.name for k in DocumentKind if existing and k.name not in existing]
+    if missing:  # ALTER TYPE ... ADD VALUE must run outside a transaction
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            for name in missing:
+                conn.execute(text(f"ALTER TYPE documentkind ADD VALUE IF NOT EXISTS '{name}'"))
 
 
 @lru_cache

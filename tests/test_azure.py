@@ -276,9 +276,9 @@ def test_process_stores_fields_and_keeps_them_out_of_telemetry(settings, monkeyp
     monkeypatch.setattr(observability, "track", lambda name, **dims: events.append((name, dims)))
 
     doc = DocRow(kind=DocumentKind.lab_report, filename="r.pdf", content_type="application/pdf", storage_uri="x")
-    processing.process(doc, b"%PDF")
+    processing.process(doc, b"%PDF", auto_detect=False)
     assert doc.extracted_data["fields"][0] == {"key": "Patient Name", "value": "Mona Ali", "confidence": 0.91}
-    assert doc.extracted_data["labs"][0]["test"] == "CRP"
+    assert doc.extracted_data["labs"][0]["test_name"] == "CRP" and doc.extracted_data["labs"][0]["test_code"] == "crp"
     assert "fields" not in doc.extracted_data["extraction"]
     assert seen["fields"] and seen["fields"][1]["key"] == "Collection date"  # lab extraction sees the header
     assert events and events[0][0] == "document_processed"
@@ -381,6 +381,18 @@ def test_azure_blob_save_uses_separate_kb_container(settings, monkeypatch):
     monkeypatch.setattr(storage, "_container", lambda n: Container(n))
     assert storage.save("PT-1", "x.pdf", b"1", "application/pdf").startswith("azureblob://patient-documents/PT-1/")
     assert storage.save("S012", "y.pdf", b"1", "application/pdf", kb=True).startswith("azureblob://knowledge-sources/")
+
+
+def test_broken_blob_connection_string_gives_a_clear_error_without_the_secret(settings):
+    secret = "only-the-key-was-pasted-abc123=="
+    settings(storage_backend="azure_blob", azure_storage_connection_string=secret)
+    storage._service_client.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="AccountName=") as err:
+            storage._service_client()
+        assert secret not in str(err.value)
+    finally:
+        storage._service_client.cache_clear()
 
 
 # ---------------- Application Insights ----------------

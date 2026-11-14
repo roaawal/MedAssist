@@ -22,6 +22,7 @@ pydantic-settings>=2.7
 pypdf>=5.1
 pillow>=11.0
 pytesseract>=0.3.13            # local OCR fallback – needs the Tesseract binary installed
+pydicom>=3.0                   # DICOM uploads: personal tags removed before storage
 
 # Azure
 azure-identity>=1.19                    # Entra ID / managed identity for all Azure services

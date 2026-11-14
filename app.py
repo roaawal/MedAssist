@@ -72,6 +72,7 @@ if user.role == Role.patient:
         ("pages/1_General_Chat.py", "general_chat", "home_general_desc", ":material/chat:"),
         ("pages/2_RA_Specialist.py", "ra_chat", "home_ra_desc", ":material/medical_information:"),
         ("pages/3_Profile.py", "profile", "home_profile_desc", ":material/person:"),
+        ("pages/4_My_Results.py", "results", "home_results_desc", ":material/monitoring:"),
         ("pages/5_Doctor_Report.py", "report", "home_report_desc", ":material/description:"),
         ("pages/7_Hospitals.py", "hospitals", "home_hospitals_desc", ":material/local_hospital:"),
     ]

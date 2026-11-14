@@ -91,6 +91,25 @@ def emergency(state: ChatState) -> ChatState:
     }
 
 
+def _document_line(d) -> str:
+    """One line per upload for the RA chat. Lab values appear only once confirmed (in the evidence block)."""
+    data = d.extracted_data or {}
+    use = data.get("ra_use")
+    if use == "image_not_read":
+        return "scan image, not read by MedAssist (ask for the written report)"
+    if use == "labs":
+        return "lab values confirmed by the patient" if data.get("labs_confirmed") else \
+            "lab values read but NOT yet confirmed by the patient; do not use them"
+    if use == "findings":
+        rad = data.get("radiology") or {}
+        return f"radiology report ({rad.get('modality', '')} {rad.get('body_part', '')}): {rad.get('summary_en', '')}"
+    if use == "not_used":
+        return f"{data.get('description') or 'other document'}; not relevant to RA. Text: {(d.extracted_text or '')[:400]}"
+    if data.get("error"):
+        return "could not be processed"
+    return (d.extracted_text or "")[:800] or json.dumps(data, ensure_ascii=False)[:800]
+
+
 def load_context(state: ChatState) -> ChatState:
     s = get_settings()
     with session_scope() as db:
@@ -104,11 +123,11 @@ def load_context(state: ChatState) -> ChatState:
         prior_cues = sorted({c for m in messages for c in (m.flags or {}).get("ra_cues", []) if c in RA_CUE_LABELS})
         docs = []
         if state["mode"] == "ra":  # test results and reports belong to the RA chat only
-            for d in repo.list_documents(db, state["patient_id"])[:5]:
-                if d.extracted_data or d.extracted_text:
-                    summary = (json.dumps(d.extracted_data, ensure_ascii=False) if d.extracted_data
-                               else d.extracted_text[:800])
-                    docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {summary}")
+            from medassist import evidence
+
+            for d in repo.list_documents(db, state["patient_id"])[:8]:
+                docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {_document_line(d)}")
+            docs.append(evidence.context_block(evidence.gather(db, state["patient_id"])))
     return {"profile": profile, "memories": memories, "history": history, "patient_docs": docs,
             "prior_cues": prior_cues}
 

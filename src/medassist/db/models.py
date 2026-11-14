@@ -10,6 +10,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -44,6 +45,8 @@ class ChatType(str, enum.Enum):
 
 class DocumentKind(str, enum.Enum):
     lab_report = "lab_report"
+    radiology_report = "radiology_report"  # written report of an X-ray, MRI or ultrasound
+    scan_image = "scan_image"              # the picture itself (photo, PNG, DICOM): stored, never read by AI
     medical_document = "medical_document"
     xray = "xray"
     mri = "mri"
@@ -192,6 +195,34 @@ class Document(Base):
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     patient: Mapped[Patient] = relationship(back_populates="documents")
+
+
+class LabResult(Base):
+    """One lab value, kept as a time series. Values read from a document wait for the patient to confirm them."""
+    __tablename__ = "lab_results"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), index=True)
+    test_code: Mapped[str | None] = mapped_column(String(32), index=True)  # standard name (crp, anti_ccp...) or None
+    test_name: Mapped[str] = mapped_column(String(255))                    # as written on the report
+    value_text: Mapped[str] = mapped_column(String(64))
+    value_num: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(32), default="")
+    reference_range: Mapped[str] = mapped_column(String(64), default="")
+    flag: Mapped[str] = mapped_column(String(16), default="unknown")       # high | low | normal | unknown
+    taken_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JointMapEntry(Base):
+    """Joints the patient marked as tender or swollen, saved each time a marked map is sent in the RA chat."""
+    __tablename__ = "joint_map_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    marks: Mapped[dict] = mapped_column(JSON, default=dict)  # {"hand_left_mcp_2": ["swollen"], ...}
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class DoctorReport(Base):

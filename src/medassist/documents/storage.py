@@ -25,7 +25,15 @@ def _service_client():
 
     s = get_settings()
     if s.azure_storage_connection_string:
-        return BlobServiceClient.from_connection_string(s.azure_storage_connection_string)
+        try:
+            return BlobServiceClient.from_connection_string(s.azure_storage_connection_string)
+        except ValueError:
+            # Never echo the value: it holds the account key.
+            raise RuntimeError(
+                "AZURE_STORAGE_CONNECTION_STRING is not a full connection string. Copy it from the storage "
+                "account > Access keys > Connection string (it contains AccountName= and AccountKey=), "
+                "or set STORAGE_BACKEND=local."
+            ) from None
     if s.azure_storage_account_url:
         from medassist.azure_auth import entra_credential
 
