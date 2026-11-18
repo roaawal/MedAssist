@@ -98,7 +98,7 @@ def test_registry_from_spreadsheet():
     assert len(specs) == 31
     assert specs["S002"].reuse_policy == ReusePolicy.ingest          # NIAMS: US government
     assert specs["S005"].reuse_policy == ReusePolicy.ingest_after_review  # NHS: verify terms
-    assert specs["S010"].reuse_policy == ReusePolicy.link_only       # Mayo Clinic: copyright
+    assert specs["S010"].reuse_policy == ReusePolicy.ingest_after_review  # Mayo Clinic: copyright, PDF added by owner
     assert specs["S005"].max_pages > 1 and specs["S005"].follow_pattern
     assert dailymed.is_dailymed_search(specs["S021"].url)
     assert dailymed.drug_from_search_url(specs["S021"].url) == "methotrexate"
@@ -444,9 +444,8 @@ def test_missing_local_file_is_a_clear_error(vs):
     assert out[0].action == "error" and "data/sources/files" in out[0].detail
 
 
-def test_registry_s013_s014_use_local_pdfs():
+def test_registry_hand_downloaded_pdfs():
     specs = {s.code: s for s in load_registry(REGISTRY_DIR / "ra_sources.csv")}
-    for code in ("S013", "S014"):
+    for code in ("S007", "S008", "S009", "S010", "S013", "S014", "S015"):
         assert specs[code].enabled and specs[code].local_file.endswith(".pdf")
-        assert specs[code].reuse_policy == ReusePolicy.ingest_after_review
-    assert not specs["S015"].enabled
+        assert specs[code].reuse_policy == ReusePolicy.ingest_after_review  # never auto-approved

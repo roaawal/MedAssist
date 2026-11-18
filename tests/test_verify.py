@@ -237,3 +237,9 @@ def test_no_correction_when_everything_is_supported_or_correction_is_off():
     assert not verify.check_and_revise(answer, SOURCES, model)["revised"] and len(model.asked) == 1
     model = _Scripted(_verdicts("supported", "unsupported"))
     assert not verify.check_and_revise(answer, SOURCES, model, revise_once=False)["revised"]
+
+
+def test_abbreviations_do_not_end_a_sentence():
+    answer = "It does not prevent relapse of P. vivax malaria [1]. Use e.g. folic acid with it [2]."
+    assert [c.text for c in verify.split_claims(answer)] == [
+        "It does not prevent relapse of P. vivax malaria.", "Use e.g. folic acid with it."]

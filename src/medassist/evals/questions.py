@@ -55,6 +55,8 @@ class Chunk:
     url: str
     title: str
     section: str
+    reuse_policy: str = ""  # of the source: ingest | ingest_after_review (recorded on training rows)
+    doc_type: str = ""      # of the source: drug_label, guideline, overview, ... (used to spread the dev split)
 
 
 def load_ra_chunks(db) -> list[Chunk]:
@@ -68,7 +70,7 @@ def load_ra_chunks(db) -> list[Chunk]:
         ids, pieces = build_chunks(doc, src)
         for cid, piece in zip(ids, pieces):
             chunks.append(Chunk(cid, piece.page_content, src.source_code, doc.url, doc.title,
-                                piece.metadata.get("section", "")))
+                                piece.metadata.get("section", ""), src.reuse_policy.value, src.doc_type))
     return chunks
 
 

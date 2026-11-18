@@ -157,3 +157,18 @@ def test_report_warns_when_the_model_did_not_decide():
                            screen_emergency)
     assert result["decided_by"] == {"keyword_fallback": 1}
     assert format_report(result, None).startswith("WARNING: the routing model gave no usable answer for 1 of 1")
+
+
+def test_embedding_comparison_counts_the_right_document_per_language():
+    from medassist.evals.embedding_compare import score
+
+    chunks = [{"chunk_id": "a:1", "url": "A"}, {"chunk_id": "a:2", "url": "A"}, {"chunk_id": "b:1", "url": "B"}]
+    chunk_vecs = [[1, 0, 0], [0.9, 0.1, 0], [0, 1, 0]]
+    rows = [{"id": "Q1", "chunk_id": "a:2", "url": "A", "en": "q", "ar": "q", "ar_eg": "q"}]
+    # en finds A first; ar finds A second (after B); ar_eg finds only B when k=1
+    q = [[1, 0, 0], [0.2, 1, 0], [0, 1, 0]]
+    one = score(chunks, chunk_vecs, rows, q, k=1)
+    assert one["by_language"]["en"]["doc_hit_at_5"] == 1.0 and one["by_language"]["ar_eg"]["doc_hit_at_5"] == 0.0
+    assert one["language_gap"] == 1.0 and [m["lang"] for m in one["misses"]] == ["ar", "ar_eg"]
+    two = score(chunks, chunk_vecs, rows, q, k=2)
+    assert two["by_language"]["ar"]["mrr"] == 0.5 and two["by_language"]["en"]["chunk_hit_at_5"] == 1.0

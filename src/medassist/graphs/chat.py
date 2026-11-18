@@ -161,15 +161,20 @@ def _content_filtered(exc: Exception) -> bool:
     return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
 
 
+def triage_messages(question: str, history: list[dict], prior: list[str]) -> tuple[list[BaseMessage], str]:
+    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same."""
+    hints = colloquial.hint_block(question)
+    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+        f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
+    return [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)], hints
+
+
 def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     """One model call: where this message should go, which RA cues the conversation shows, and what to search for."""
     question = state["question"]
     history = state.get("history") or []
     prior = list(state.get("prior_cues") or [])
-    hints = colloquial.hint_block(question)
-    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
-        f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
-    msgs = [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)]
+    msgs, hints = triage_messages(question, history, prior)
     try:
         data = _parse_triage(str(get_chat_model(temperature=0).invoke(msgs, config=config).content))
     except Exception as exc:

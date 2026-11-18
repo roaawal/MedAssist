@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 VERDICTS = ("supported", "partial", "unsupported", "advice")
 
 _CITE = re.compile(r"\[(\d{1,2}(?:\s*[,،]\s*\d{1,2})*)\]")
-_SENTENCE_END = re.compile(r"(?<=[.!?؟])\s+")
+# Not after abbreviations: "P. vivax", "e.g. methotrexate", "Dr. Smith", "vs. placebo".
+_SENTENCE_END = re.compile(r"(?<=[.!?؟])(?<!\b[A-Z]\.)(?<!e\.g\.)(?<!i\.e\.)(?<!Dr\.)(?<!vs\.)\s+")
 # A line that only lists sources ("Sources: [1], [2]", "المصادر: [1]") is not a claim.
 _SOURCE_LIST = re.compile(r"^\W*(?:sources?|references?|المصادر|مصادر|المراجع|مراجع)[\W\d]*$", re.IGNORECASE)
 _MARKDOWN_LEAD = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+|^#+\s*|\*\*")

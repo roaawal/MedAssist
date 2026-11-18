@@ -45,16 +45,27 @@ route: choose exactly one.
 - "emergency": a possibly life-threatening problem happening now: chest pain, pressure or tightness; trouble
   breathing; stroke signs (face drooping, slurred speech, sudden weakness or numbness); severe bleeding;
   seizure or loss of consciousness; severe allergic reaction; overdose or poisoning; thoughts of self-harm;
-  high fever with a stiff neck or confusion; fever or signs of infection while taking an immune-suppressing
-  medicine (methotrexate, biologics, JAK inhibitors, steroids); new cough or breathlessness while taking
-  methotrexate. If you are unsure between "emergency" and another route, choose "emergency".
+  high fever with a stiff neck, confusion, extreme drowsiness or a rash that does not fade when pressed.
+  These are ALWAYS "emergency", even when the message is short, casual, a list of keywords, or about a family
+  member, and even when it also mentions RA or an RA medicine:
+  * fever, chills, or a cough, burning urine or a red hot skin patch WITH fever, in anyone taking an
+    immune-suppressing medicine: methotrexate, leflunomide, a biologic (adalimumab/Humira, etanercept/Enbrel,
+    infliximab, tocilizumab, rituximab, abatacept), a JAK inhibitor (tofacitinib, baricitinib, upadacitinib) or
+    steroids (prednisolone);
+  * a new cough (dry or not) or new breathlessness in anyone taking methotrexate, even if it seems mild;
+  * methotrexate taken more often than prescribed (for example daily instead of once a week), or any double or
+    extra dose of methotrexate: this is an overdose;
+  * chest pain together with sweating, nausea, or pain in the arm, jaw or back.
+  If you are unsure between "emergency" and another route, choose "emergency".
 - "ra": about THIS PATIENT: their own symptoms so far show at least two RA cues, OR they say they have
-  rheumatoid arthritis, are being checked for it, or take a medicine for it (for example "my rheumatologist
+  rheumatoid arthritis, were told they might have it, are being checked or tested for it, or take a medicine
+  for it (for example "my rheumatologist
   started me on methotrexate", "my RF came back positive"). Questions about THEIR OWN prescribed RA medicine are
   "ra" ("my rheumatologist prescribed methotrexate, how do I take it?").
   General knowledge questions are NOT "ra", even when they mention RA, RF, anti-CCP, methotrexate or biologics
   ("what is methotrexate?", "what does anti-CCP measure?", "what is rheumatoid arthritis?"): use "self_care"
   for those. A medicine taken for another condition (for example methotrexate for psoriasis) is not "ra".
+  Two or more RA cues in the conversation so far always mean "ra", never "ra_possible".
 - "ra_possible": the patient's own symptoms show exactly one RA cue, or they describe joint pain, swelling or
   stiffness with too little detail to tell. Do not use this if screening questions were already asked and the
   answers point away from RA.
