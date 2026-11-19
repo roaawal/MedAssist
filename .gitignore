@@ -23,3 +23,9 @@ data/finetuning/*.bak.jsonl
 models/
 data/finetuning/routing_messages.jsonl
 data/finetuning/routing_labels.jsonl
+
+# Kaggle upload bundle (holds knowledge-base text)
+kaggle_upload.zip
+
+# Copy of the project for Kaggle; holds knowledge-base text, never commit
+kaggle_upload/

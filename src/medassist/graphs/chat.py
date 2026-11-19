@@ -65,7 +65,7 @@ class ChatState(TypedDict, total=False):
     route: str
     ra_cues: list[str]
     handoff_summary: str
-    route_decided_by: str  # model | keyword_fallback | keyword_override
+    route_decided_by: str  # model | keyword_fallback | content_filter
     search_query: str
     term_hints: str
     sources: list[dict]
@@ -152,8 +152,10 @@ def _parse_triage(text: str) -> dict:
 
 def _keyword_route(text: str) -> str:
     """Fallback routing from fixed RA phrases, used when the model gives no usable answer."""
+    # Keyword fallback can identify that joint symptoms need screening, but it must
+    # never establish RA or force a specialist handoff from a simple cue count.
     score = ra_symptom_score(text)
-    return "ra" if score >= 2 else "ra_possible" if score == 1 else "self_care"
+    return "ra_possible" if score >= 1 else "self_care"
 
 
 def _content_filtered(exc: Exception) -> bool:
@@ -190,12 +192,12 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
     decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
-    if route in ("self_care", "see_doctor") and ra_symptom_score(convo_text) >= 2:
-        route, decided_by = "ra", "keyword_override"  # fixed symptom phrases stay as a second opinion for RA
     reported = data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else []
     cues = sorted({c for c in [*prior, *reported] if c in RA_CUE_LABELS})
-    if route == "ra_possible" and len(cues) >= 2:
-        route, decided_by = "ra", "cue_count"  # rule: two or more cues go to the RA chat, enforced here
+    # Deliberately do not promote "ra_possible" to "ra" based on a cue count.
+    # The triage prompt reserves "ra" for an established/suspected care context or
+    # a sufficiently characteristic inflammatory pattern; otherwise General Chat
+    # asks focused screening questions first.
     query = str(data.get("search_query") or "").strip()
     if not query:  # no model answer: search with the question plus the English terms we recognised
         query = " ".join([question, *colloquial.english_terms(question)])

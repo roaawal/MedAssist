@@ -54,25 +54,24 @@ def test_question_run_resumes_and_remembers_unusable_chunks(tmp_path):
     assert data.done_chunk_ids(path) == {"a", "b", "c"}
 
 
-def test_dev_gets_one_whole_document_per_kind_of_source():
-    def doc(i, kind, n):
-        return [Chunk(f"{kind}{i}:{j}", TEXT, "S1", f"https://x/{kind}{i}", "T", "", "ingest", kind) for j in range(n)]
-
-    chunks = [c for i in range(6) for c in doc(i, "drug_label", 3)] + [c for i in range(4) for c in doc(i, "overview", 2)]
-    chunks += doc(0, "guideline", 5) + doc(1, "guideline", 5)  # only 2 guideline documents: none to spare
-    chunks += [Chunk("big", TEXT, "S1", "https://x/big", "T", "", "ingest", "lab_test")] * 9
-    dev = data.dev_documents(chunks)
-    assert dev == data.dev_documents(chunks)  # stable
-    assert sum(u.startswith("https://x/drug_label") for u in dev) == 1
-    assert sum(u.startswith("https://x/overview") for u in dev) == 1
-    assert not any(u.startswith(("https://x/guideline", "https://x/big")) for u in dev)
+def test_dev_holds_out_about_a_tenth_of_chunks_stably():
+    ids = [f"chunk{i}" for i in range(2000)]
+    dev = [c for c in ids if data.is_dev_chunk(c)]
+    assert 150 <= len(dev) <= 250 and dev == [c for c in ids if data.is_dev_chunk(c)]
 
 
-def test_a_document_bigger_than_its_share_is_never_dev():
-    chunks = [Chunk(f"a{j}", TEXT, "S1", "https://x/huge", "T", "", "ingest", "drug_label") for j in range(80)]
-    chunks += [Chunk(f"{k}{j}", TEXT, "S1", f"https://x/{k}", "T", "", "ingest", "drug_label")
-               for k in "bcd" for j in range(5)]
-    assert "https://x/huge" not in data.dev_documents(chunks)  # 80 of 95 chunks
+def test_a_dev_chunk_takes_its_near_copy_but_not_its_document():
+    dev_id = next(f"d{i}" for i in range(100) if data.is_dev_chunk(f"d{i}"))
+    train_ids = [f"t{i}" for i in range(100) if not data.is_dev_chunk(f"t{i}")][:2]
+    chunks = {dev_id: _chunk(dev_id, "u1", "dose"), train_ids[0]: _chunk(train_ids[0], "u2", "dose copy"),
+              train_ids[1]: _chunk(train_ids[1], "u1", "storage")}
+    vectors = {"dose": [1, 0], "dose copy": [0.99, 0.01], "storage": [0, 1]}
+    q = lambda en: {"en": en, "ar": en + " ar", "ar_eg": en + " eg", "search_query": "s"}  # noqa: E731
+    rows = [{"chunk_id": c, "questions": [q(f"question about {c}")]} for c in chunks]
+    distinct = iter([[1, 0]] * 3 + [[0, 1]] * 3 + [[-1, 0]] * 3)  # one direction per question: none dropped
+    pairs, _, _ = data.build_pairs(rows, chunks, lambda texts: [vectors.get(t) or next(distinct) for t in texts])
+    split = {p["chunk_id"]: p["split"] for p in pairs}
+    assert split == {dev_id: "dev", train_ids[0]: "dev", train_ids[1]: "train"}  # same document stays in training
 
 
 def test_hard_negatives_come_from_other_documents_and_skip_near_copies():

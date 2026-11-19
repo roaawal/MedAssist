@@ -102,12 +102,31 @@ def test_label_run_resumes_per_language(tmp_path):
     assert {r["lang"] for r in routing.read_jsonl(path)} == {"en", "ar", "ar_eg"}
 
 
-def test_ra_possible_with_two_cues_is_learned_as_ra():
+def test_saved_labels_are_rechecked_against_the_current_situations(tmp_path):
+    path = tmp_path / "l.jsonl"
+    row = {"id": "own_ra_medicine:000:en", "group": "own_ra_medicine", "routes": ["ra"], "agree": False,
+           "over_warn": False, "label": {"route": "self_care"}}
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert routing.recheck_file(path) == 1 and routing.read_jsonl(path)[0]["agree"] is True
+    assert routing.recheck_file(path) == 0  # nothing left to change
+    stays = routing.recheck({**row, "group": "persistent", "routes": ["see_doctor"]})
+    assert stays["agree"] is False  # "heartburn daily" -> self_care is still left out of training
+
+
+def test_two_cues_stay_ra_possible_under_mariams_rule():
     label = routing.clean_label({"route": "ra_possible", "ra_cues": ["morning_stiffness_30min", "symmetric_joints"],
                                  "search_query": "q"})
-    assert label["route"] == "ra"
-    one = routing.clean_label({"route": "ra_possible", "ra_cues": ["morning_stiffness_30min"], "search_query": "q"})
-    assert one["route"] == "ra_possible"
+    assert label["route"] == "ra_possible"
+
+
+def test_a_label_is_checked_against_the_situation_as_it_is_now():
+    # written when ra_symptoms allowed only "ra"; now it allows "ra_possible" too
+    item = {"id": "ra_symptoms:000", "group": "ra_symptoms", "routes": ["ra"], "en": "both wrists swollen",
+            "ar": "تورم المعصمين", "ar_eg": "رسغي الاتنين وارمين"}
+    reply = json.dumps({"route": "ra_possible", "ra_cues": ["small_joint_swelling", "symmetric_joints"],
+                        "search_query": "swollen wrists both sides", "summary": "x"})
+    row = routing.label_one(FakeListChatModel(responses=[reply]), item, "en")
+    assert row["agree"] and "ra_possible" in row["routes"]
 
 
 def test_labels_from_an_older_prompt_are_made_again_and_kept_as_a_backup(tmp_path):

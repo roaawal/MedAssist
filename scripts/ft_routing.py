@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from medassist.evals import ROUTING_FILE  # noqa: E402
 from medassist.finetune import ROUTING_LABELS_FILE, ROUTING_MESSAGES_FILE  # noqa: E402
 from medassist.finetune.routing import (  # noqa: E402
-    drop_copies, prompt_sha, read_jsonl, run_labels, run_messages, summary,
+    drop_copies, prompt_sha, read_jsonl, recheck_file, run_labels, run_messages, summary,
 )
 from medassist.observability import quiet_library_logs  # noqa: E402
 
@@ -54,9 +54,12 @@ def label(args) -> None:
 
 
 def report(args) -> None:
-    rows = read_jsonl(ROUTING_LABELS_FILE)
-    if not rows:
+    if not read_jsonl(ROUTING_LABELS_FILE):
         sys.exit("No labels yet. Run `label` first.")
+    changed = recheck_file(ROUTING_LABELS_FILE)  # the situations' allowed routes may have changed; no model calls
+    if changed:
+        print(f"Re-checked against the current situations: {changed} rows changed.")
+    rows = read_jsonl(ROUTING_LABELS_FILE)
     s = summary(rows)
     print(f"\n{s['rows']} rows: " + ", ".join(f"{k} {v}" for k, v in sorted(s["langs"].items())))
     print("Routes the labeller chose: " + ", ".join(f"{k} {v}" for k, v in s["routes"].most_common()))

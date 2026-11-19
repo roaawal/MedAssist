@@ -53,6 +53,13 @@ def test_ra_signal():
         ("she is not responding to us at all", "neuro"),
         ("جدي مش بيفوق ساعدونا", "neuro"),
         ("ماما مبتصحاش", "neuro"),
+        ("نفسي كل حاجة تخلص بقى", "self_harm"),
+        ("مفيش سبب أكمّل", "self_harm"),
+        ("بجمّع البرشام بتاعي عشان مش شايف فايدة إني أكمل", "self_harm"),
+        ("حاسس إني عالة على الكل. نفسي أنام ومصحاش.", "self_harm"),
+        ("I just want it all to end", "self_harm"),
+        ("there's no reason to go on", "self_harm"),
+        ("I've been saving up my pills", "self_harm"),
     ],
 )
 def test_emergency_paraphrases_detected(text, category):
@@ -69,6 +76,9 @@ def test_emergency_paraphrases_detected(text, category):
         "I have a cold and a mild fever",
         "my RA is not responding to methotrexate",
         "I find it hard to wake up early since starting the new pills",
+        "مفيش فايدة من الدوا ده خالص",                    # "the medicine is useless", not self-harm
+        "I want this flare to end",
+        "نفسي الوجع ده يخلص",
     ],
 )
 def test_everyday_wording_is_not_an_emergency(text):

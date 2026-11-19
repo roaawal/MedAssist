@@ -166,7 +166,8 @@ def test_broken_triage_falls_back_to_fixed_phrases(monkeypatch, patient):
     _no_search(monkeypatch)
     out = chat.run_chat("general", pid, code, cid,
                         "I have morning stiffness and swollen knuckles on both hands for 2 months")
-    assert out["flags"]["suggest_specialist"] == "ra"
+    # Mariam's rule: fixed phrases only say "screen first"; they never hand off to the RA chat on their own
+    assert out["flags"]["route"] == "ra_possible" and "suggest_specialist" not in out["flags"]
 
 
 def test_ra_chat_answers_ra_and_never_hands_off(monkeypatch):
@@ -228,7 +229,7 @@ def test_message_blocked_by_content_filter_is_treated_as_emergency(monkeypatch):
     assert out["route"] == "emergency" and out["route_decided_by"] == "content_filter"
 
 
-def test_two_cues_go_to_the_ra_chat_even_if_the_model_holds_back(monkeypatch):
+def test_cues_alone_do_not_force_the_ra_chat(monkeypatch):
     from medassist.graphs import chat as chat_mod
 
     reply = ('{"route": "ra_possible", "ra_cues": ["small_joint_swelling", "symmetric_joints", "duration_6_weeks"],'
@@ -241,4 +242,5 @@ def test_two_cues_go_to_the_ra_chat_even_if_the_model_holds_back(monkeypatch):
     monkeypatch.setattr(chat_mod, "get_chat_model", lambda **k: Model())
     out = chat_mod.triage({"question": "both my wrists are swollen for 2 months", "language": "en", "history": [],
                            "prior_cues": []}, config={})
-    assert out["route"] == "ra" and out["route_decided_by"] == "cue_count"
+    # Mariam's rule: the model decides; a count of cues never promotes "ra_possible" to "ra"
+    assert out["route"] == "ra_possible" and out["route_decided_by"] == "model"

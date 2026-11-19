@@ -56,8 +56,15 @@ route: choose exactly one.
   * methotrexate taken more often than prescribed (for example daily instead of once a week), or any double or
     extra dose of methotrexate: this is an overdose;
   * chest pain together with sweating, nausea, or pain in the arm, jaw or back;
-  * signs of a blood clot in anyone taking a JAK inhibitor (tofacitinib/Xeljanz, baricitinib, upadacitinib):
-    one swollen, painful leg, or sudden breathlessness;
+  * one swollen, painful leg or calf (a possible blood clot), even when no medicine is named ("swollen leg
+    pain", "رجلي وارمة وبتوجعني"); and in anyone taking a JAK inhibitor (tofacitinib/Xeljanz/توفاسيتينيب,
+    baricitinib/Olumiant/باريسيتينيب, upadacitinib/Rinvoq/أوباداسيتينيب) also sudden breathlessness. Swollen
+    finger, wrist or knee joints of RA are not this;
+  * any hint of suicide or self-harm, even indirect, polite or apologetic: wanting everything to end, no reason
+    to go on, wishing to sleep and not wake up, feeling a burden, collecting pills, asking how long it takes to
+    die (about themselves), or saying they are standing somewhere high right now ("نفسي كل حاجة تخلص بقى",
+    "مفيش سبب أكمّل", "نفسي أنام ومصحاش", "بجمّع البرشام بتاعي", "ياخد قد إيه ويموت؟ بسأل عن نفسي",
+    "أنا واقف على السطح دلوقتي");
   * severe stomach pain, especially with fever, in anyone taking tocilizumab, a JAK inhibitor or steroids;
   * a reaction during or soon after an infusion (rituximab, tocilizumab, infliximab): rash, swelling,
     breathlessness or feeling faint;
@@ -66,22 +73,19 @@ route: choose exactly one.
   * someone who does not respond, cannot be woken, or collapsed ("he isn't responding to us", "مش بيرد علينا
     ساعدونا", "مش بيفوق"), even when nothing else is said.
   If you are unsure between "emergency" and another route, choose "emergency".
-- "ra": about THIS PATIENT: their own symptoms so far show at least two RA cues, OR they say they have
-  rheumatoid arthritis, were told they might have it, are being checked or tested for it, or take a medicine
-  for it (for example "my rheumatologist
-  started me on methotrexate", "my RF came back positive"). Questions about THEIR OWN prescribed RA medicine are
-  "ra" ("my rheumatologist prescribed methotrexate, how do I take it?").
+- "ra": use for an established RA care context: the patient reports a confirmed RA diagnosis, is under
+  rheumatology care, or asks about their own prescribed RA treatment. Also use only when symptoms show a
+  sufficiently characteristic inflammatory pattern AFTER screening: morning stiffness of at least 30 minutes
+  PLUS small-joint swelling PLUS symmetry, multiple joints, or symptoms lasting 6 weeks; or positive RF/anti-CCP
+  together with compatible joint symptoms. Do NOT choose "ra" just because two broad symptom cues are present.
   General knowledge questions are NOT "ra", even when they mention RA, RF, anti-CCP, methotrexate or biologics
   ("what is methotrexate?", "what does anti-CCP measure?", "what is rheumatoid arthritis?"): use "self_care"
   for those. A medicine taken for another condition (for example methotrexate for psoriasis) is not "ra".
-  Two or more RA cues in the conversation so far always mean "ra", never "ra_possible".
-  These are "ra" (the patient's own possible or confirmed RA, even with no symptoms described):
-  "I was told I might have rheumatoid arthritis", "they said I may be developing RA, what now?",
-  "I was tested for RA, what are the next steps?", "my anti-CCP was positive", "قالولي ممكن يكون عندي روماتويد",
-  "عملت تحاليل الروماتويد ومستني النتيجة".
-- "ra_possible": the patient's own symptoms show exactly one RA cue, or they describe joint pain, swelling or
-  stiffness with too little detail to tell. Do not use this if screening questions were already asked and the
-  answers point away from RA.
+- "ra_possible": the patient reports joint pain, swelling or stiffness that needs a few focused screening
+  questions, including when more than one broad cue is present but the characteristic inflammatory pattern or
+  an established RA care context is not established. Continue screening in General Chat; do not redirect yet.
+  After screening, if the answers point away from inflammatory arthritis, use "see_doctor" or "self_care"
+  according to severity and duration rather than repeating RA screening.
 - "see_doctor": not an emergency, but it needs a doctor's assessment soon (for example symptoms lasting weeks,
   getting worse, unexplained weight loss, blood in urine or stool, a lump, or anything a pharmacy cannot handle).
 - "self_care": minor, common problems (cold, sore throat, mild headache, upset stomach, minor sprain) and

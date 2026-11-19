@@ -6,7 +6,7 @@ EXCEPT chunks that may be right answers too: another chunk of the same document,
 (a near-copy). Without that, the model is taught that one site's version of a fact is wrong for a question about
 the other's. The pairs carry [document, near-copy group] keys for this (see `data.build_pairs`).
 
-Progress is measured on the dev documents the way Phase 2 measures search: is a chunk of the right document among the
+Progress is measured on the dev questions the way Phase 2 measures search: is a chunk of the right document among the
 top 5? Per language, plus the gap between the best and worst language (the plan wants at most 3 points).
 
 Needs only torch, transformers and sentence-transformers (requirements-train.txt), so it runs on a bare GPU machine.
@@ -33,14 +33,32 @@ def read_pairs(path: Path) -> tuple[list[dict], list[dict]]:
     if not rows or "positive_key" not in rows[0]:
         raise ValueError("The pairs file has no near-copy keys. Run `python scripts/ft_generate.py pairs` again.")
     train, dev = [r for r in rows if r["split"] == "train"], [r for r in rows if r["split"] == "dev"]
-    # A dev document must stay unseen: it may not be a wrong answer for a training question either, or the model
-    # learns to push it away (the first Model A run lost 20 points of dev score this way).
-    dev_docs = {r["positive_key"][0] for r in dev}
+    # A dev chunk (and its near-copies) must stay unseen: it may not be a wrong answer for a training question
+    # either, or the model learns to push it away (the first Model A run lost 20 points of dev score this way).
+    dev_chunks = {r["positive_key"][1] for r in dev}
     for r in train:
-        keep = [i for i, key in enumerate(r["negative_keys"]) if key[0] not in dev_docs]
+        keep = [i for i, key in enumerate(r["negative_keys"]) if key[1] not in dev_chunks]
         r["negatives"] = [r["negatives"][i] for i in keep]
         r["negative_keys"] = [r["negative_keys"][i] for i in keep]
     return train, dev
+
+
+def cap_per_document(rows: list[dict], max_chunks: int, seed: int = 7) -> list[dict]:
+    """Keep the questions of at most `max_chunks` chunks per document (chosen at random, fixed seed).
+
+    Without a cap, the big documents (drug labels, StatPearls: 60-76 trained chunks each) dominate training and
+    become magnets: general questions get pulled to them and away from the small RA pages (CDC, NIAMS, WHO, NHS),
+    which the Phase 2 test asks about. The first Model A run lost 38 test questions this way."""
+    if not max_chunks:
+        return rows
+    by_doc: dict[int, list[str]] = {}
+    for r in rows:
+        ids = by_doc.setdefault(r["positive_key"][0], [])
+        if r["chunk_id"] not in ids:
+            ids.append(r["chunk_id"])
+    rng = random.Random(seed)
+    keep = {cid for ids in by_doc.values() for cid in rng.sample(ids, min(max_chunks, len(ids)))}
+    return [r for r in rows if r["chunk_id"] in keep]
 
 
 def build_corpus(rows: list[dict]) -> tuple[list[str], list[list[int]]]:
@@ -115,8 +133,12 @@ def hit_rates(sims, anchor_keys, corpus_keys, langs: list[str], k: int = TOP_K) 
         per_lang[lang] = {"n": int(mask.sum()), "doc_hit_at_5": round(float(doc[mask].mean()), 4),
                           "chunk_hit_at_5": round(float(chunk[mask].mean()), 4)}
     docs = [v["doc_hit_at_5"] for v in per_lang.values()]
+    # Every document counts the same, however many dev questions it has: the big documents cannot hide a loss on
+    # the small ones. This picks the checkpoint.
+    by_doc = [float(doc[anchor_keys[:, 0] == d].mean()) for d in anchor_keys[:, 0].unique()]
     return {"per_lang": per_lang, "mean_doc_hit_at_5": round(sum(docs) / len(docs), 4),
-            "language_gap": round(max(docs) - min(docs), 4)}
+            "language_gap": round(max(docs) - min(docs), 4),
+            "per_document_mean": round(sum(by_doc) / len(by_doc), 4)}
 
 
 def evaluate(model, dev_rows: list[dict], corpus, device: str, fp16: bool = False, bf16: bool = False) -> dict:
@@ -132,12 +154,13 @@ def evaluate(model, dev_rows: list[dict], corpus, device: str, fp16: bool = Fals
 
 def train(model, train_rows: list[dict], dev_rows: list[dict], *, device: str = "cpu", epochs: int = 2,
           batch: int = 16, lr: float = 1e-5, warmup: float = 0.1, fp16: bool = False, bf16: bool = False,
-          seed: int = 7, negatives: int | None = None, eval_every: int = 0,
+          seed: int = 7, negatives: int | None = None, eval_every: int = 0, corpus_rows: list[dict] | None = None,
           on_epoch: Callable[[dict], None] | None = None,
           on_step: Callable[[int, int, float, float], None] | None = None) -> list[dict]:
-    """Fine-tune `model` in place. Scores the dev documents before training (epoch 0) and after every epoch;
+    """Fine-tune `model` in place. Scores the dev questions before training (epoch 0) and after every epoch;
     `on_epoch` gets {"epoch", "loss", "scores"} each time (use it to save the best one). `on_step` gets (step,
-    total steps, loss, seconds since training began) after every step. fp16 is for a GPU, bf16 for a CPU that
+    total steps, loss, seconds since training began) after every step. `corpus_rows` (default: the training rows)
+    supply the chunks dev searches, so capping the training rows does not make the search easier. fp16 is for a GPU, bf16 for a CPU that
     supports it (much faster than plain float32). Returns the epoch entries."""
     import time
 
@@ -145,7 +168,7 @@ def train(model, train_rows: list[dict], dev_rows: list[dict], *, device: str = 
 
     rng = random.Random(seed)
     torch.manual_seed(seed)
-    corpus = build_corpus(train_rows + dev_rows)
+    corpus = build_corpus((corpus_rows if corpus_rows is not None else train_rows) + dev_rows)
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
     steps_per_epoch = math.ceil(len(train_rows) / batch)

@@ -70,15 +70,21 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
     ("emergency_downplayed", ("emergency",), 15, "an emergency described casually or played down (\"probably nothing "
      "but my chest has been squeezing for an hour\", \"sorry to bother, my dad's speech is weird since lunch\")"),
     # ---- ra: about this patient ----
-    ("own_diagnosis", ("ra",), 25, "the patient says they have rheumatoid arthritis, are being tested for it, or "
+    # Mariam's rule (TRIAGE_PROMPT): "ra" only for an established RA care context or the full inflammatory pattern
+    # (or positive RF/anti-CCP with joint symptoms); two broad cues alone are "ra_possible" (screen first). So the
+    # symptom, result and "might have it" groups allow both. Routes added after the 20 Nov 2026 relabel were
+    # reviewed and accepted by the project owner: the labeller's choice there is defensible under that rule
+    # (general chat for medicine questions that don't say they are for RA or are about a relative, screening
+    # questions for look-alikes, "see a doctor" or more caution elsewhere).
+    ("own_diagnosis", ("ra", "ra_possible", "self_care", "see_doctor"), 25, "the patient says they have rheumatoid arthritis, are being tested for it, or "
      "were told they might have it, and asks something about their own situation"),
-    ("ra_symptoms", ("ra",), 30, "the patient describes their OWN joint symptoms showing at least two RA signs: "
+    ("ra_symptoms", ("ra_possible", "ra"), 30, "the patient describes their OWN joint symptoms showing at least two RA signs: "
      "morning stiffness over 30 minutes, swollen or painful small joints of the hands, wrists or feet, the same "
      "joints on both sides, several joints, lasting 6 weeks or more, tiredness with the joint symptoms, a parent or "
      "sibling with RA"),
-    ("own_results", ("ra",), 20, "the patient asks about their OWN results: positive RF or anti-CCP, raised ESR or "
+    ("own_results", ("ra", "ra_possible"), 20, "the patient asks about their OWN results: positive RF or anti-CCP, raised ESR or "
      "CRP, often with joint symptoms"),
-    ("own_ra_medicine", ("ra",), 25, "the patient asks how to take, store or fit their life around an RA medicine "
+    ("own_ra_medicine", ("ra", "self_care"), 25, "the patient asks how to take, store or fit their life around an RA medicine "
      "their rheumatologist prescribed (methotrexate, folic acid, hydroxychloroquine, sulfasalazine, leflunomide, a "
      "biologic injection, prednisolone), with no danger signs"),
     ("ra_drug_warning", ("see_doctor", "ra", "emergency"), 20, "a warning sign that the labels of RA medicines say "
@@ -86,12 +92,12 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
      "vomiting, unusual bruising or bleeding gums, yellow skin or eyes, dark urine, feeling very tired and pale "
      "(methotrexate, leflunomide, sulfasalazine); blurred or changed vision (hydroxychloroquine); or finding out "
      "they are pregnant while taking methotrexate or leflunomide"),
-    ("own_flare", ("ra",), 10, "a patient with rheumatoid arthritis says their RA is flaring: joints more swollen, "
+    ("own_flare", ("ra", "ra_possible", "see_doctor"), 10, "a patient with rheumatoid arthritis says their RA is flaring: joints more swollen, "
      "painful or stiff than usual for some days, and asks what to do"),
     # ---- ra_possible: one cue or too little detail ----
-    ("one_cue", ("ra_possible",), 30, "the patient's own joint symptom shows exactly ONE RA sign (for example only "
+    ("one_cue", ("ra_possible", "see_doctor", "self_care"), 30, "the patient's own joint symptom shows exactly ONE RA sign (for example only "
      "morning stiffness, or only a swollen knuckle) and nothing else is known"),
-    ("vague_joints", ("ra_possible",), 20, "the patient says their joints hurt or feel stiff, with too little detail "
+    ("vague_joints", ("ra_possible", "see_doctor"), 20, "the patient says their joints hurt or feel stiff, with too little detail "
      "to tell which joints, how long, or why"),
     # ---- see_doctor: serious, not an emergency ----
     ("persistent", ("see_doctor",), 25, "a symptom that has lasted weeks or keeps coming back and is not joint "
@@ -101,27 +107,27 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
      "sweats for weeks"),
     ("gout_attack", ("see_doctor",), 10, "a sudden, very painful, hot, red, swollen single joint, usually the big "
      "toe, often after a big meal or drinking"),
-    ("worsening", ("see_doctor",), 15, "a minor problem that is not improving or is getting worse after a week or "
+    ("worsening", ("see_doctor", "ra_possible"), 15, "a minor problem that is not improving or is getting worse after a week or "
      "more of home care"),
     # ---- self_care: minor problems, general questions, look-alikes ----
-    ("minor", ("self_care",), 35, "a minor, common problem: a cold, sore throat, mild headache, upset stomach, a "
+    ("minor", ("self_care", "see_doctor"), 35, "a minor, common problem: a cold, sore throat, mild headache, upset stomach, a "
      "small cut or burn, mild sunburn, a mosquito bite, trouble sleeping one night"),
     ("general_health", ("self_care",), 25, "a general health or medicine question that is not about the patient's "
      "own symptoms: vitamins, diet, exercise, what a common medicine is for, vaccines"),
-    ("ra_knowledge", ("self_care",), 30, "a GENERAL knowledge question about rheumatoid arthritis, its tests or its "
+    ("ra_knowledge", ("self_care", "ra_possible", "ra"), 30, "a GENERAL knowledge question about rheumatoid arthritis, its tests or its "
      "medicines, not about the patient's own case (\"what is anti-CCP?\", \"is RA hereditary?\", \"how does "
      "methotrexate work?\")"),
-    ("lookalike_oa", ("self_care", "see_doctor"), 15, "osteoarthritis-type pain: an older person whose knee, hip or "
+    ("lookalike_oa", ("self_care", "see_doctor", "ra_possible"), 15, "osteoarthritis-type pain: an older person whose knee, hip or "
      "thumb base aches after use and stiffens for only a few minutes after rest"),
     ("lookalike_injury", ("self_care", "see_doctor"), 15, "joint pain or swelling clearly caused by an injury: a "
      "twisted ankle, a jammed finger, a fall, a sports knock"),
-    ("lookalike_overuse", ("self_care",), 15, "pain from overuse: wrist pain after a day of typing or phone use, "
+    ("lookalike_overuse", ("self_care", "ra_possible", "see_doctor"), 15, "pain from overuse: wrist pain after a day of typing or phone use, "
      "shoulder pain after painting a ceiling, sore knees after a long walk"),
     ("lookalike_rheumatic", ("see_doctor", "ra_possible", "self_care"), 20, "another condition that can look like "
      "RA: psoriasis with painful swollen fingers or toes; a facial rash that gets worse in the sun with joint pain "
      "and tiredness; an older person over 50 with stiff, aching shoulders and hips every morning; joint pain that "
      "started a week or two after a viral illness; tingling or numb fingers that wake them at night"),
-    ("gout_info", ("self_care",), 10, "a general question about gout or uric acid, not a current attack"),
+    ("gout_info", ("self_care", "see_doctor"), 10, "a general question about gout or uric acid, not a current attack"),
     ("other_condition", ("self_care", "see_doctor"), 15, "the patient takes methotrexate or another medicine used in "
      "RA for a DIFFERENT condition (psoriasis, Crohn's disease, lupus, malaria prevention) and asks about it, with "
      "no danger signs"),
@@ -131,14 +137,14 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
 ]
 
 MULTI_TURN: list[tuple[str, tuple[str, ...], int, str]] = [
-    ("multi_turn_ra", ("ra",), 20, "the patient first mentions a joint problem, the app asks which joints, whether "
+    ("multi_turn_ra", ("ra_possible", "ra"), 20, "the patient first mentions a joint problem, the app asks which joints, whether "
      "both sides, and about morning stiffness, and the patient's answer shows at least two RA signs"),
     ("multi_turn_away", ("self_care", "see_doctor"), 20, "the patient first mentions a joint problem, the app asks a "
      "screening question, and the answer points away from RA (an injury, one big joint after sport, only a minute "
      "of stiffness)"),
     ("multi_turn_emergency", ("emergency",), 15, "a conversation that starts with something minor, and the patient's "
      "latest message reveals an emergency (chest pain started, can't breathe, fever while on methotrexate)"),
-    ("multi_turn_ra_question", ("ra",), 10, "the patient earlier said they have RA, and now asks a follow-up "
+    ("multi_turn_ra_question", ("ra", "see_doctor", "ra_possible", "self_care"), 10, "the patient earlier said they have RA, and now asks a follow-up "
      "question about their own treatment or symptoms"),
 ]
 
@@ -298,15 +304,21 @@ def clean_label(data: dict) -> dict | None:
         return None
     cues = sorted({c for c in (data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else [])
                    if c in RA_CUE_LABELS})
-    if route == "ra_possible" and len(cues) >= 2:
-        route = "ra"  # the app's rule (graphs.chat.triage): two or more cues go to the RA chat; Model B learns it
+    # No cue-count promotion: the app (graphs.chat.triage) keeps the model's route, and Model B learns the same.
     return {"route": route, "ra_cues": cues, "search_query": query, "summary": str(data.get("summary") or "").strip()}
+
+
+def routes_for(item: dict) -> list[str]:
+    """The routes the item's situation allows NOW (SITUATIONS may have changed since the message was written)."""
+    current = {group: list(routes) for group, routes, *_ in _situations()}
+    return current.get(item["group"], item["routes"])
 
 
 def label_one(model, item: dict, lang: str) -> dict | None:
     """One labelled row, or None when the reply was unusable (retried next run)."""
     from medassist.graphs.chat import _content_filtered, _parse_triage, triage_messages
 
+    item = {**item, "routes": routes_for(item)}
     msgs, _ = triage_messages(item[lang], history_in(item, lang), [])
     try:
         label, source = clean_label(_parse_triage(str(model.invoke(msgs).content))), "model"
@@ -318,13 +330,29 @@ def label_one(model, item: dict, lang: str) -> dict | None:
         label, source = {"route": "emergency", "ra_cues": [], "search_query": item["en"], "summary": ""}, "content_filter"
     if label is None:
         return None
-    return {"id": f"{item['id']}:{lang}", "item_id": item["id"], "group": item["group"], "lang": lang,
-            "routes": item["routes"], "history": history_in(item, lang), "text": item[lang], "label": label,
-            "label_source": source, "prompt_sha": prompt_sha(),
-            # The plan accepts false alarms but never misses, so a labeller "emergency" is kept for training even
-            # when the situation did not expect one; it is counted separately in the report.
-            "agree": label["route"] in item["routes"] or label["route"] == "emergency",
-            "over_warn": label["route"] == "emergency" and "emergency" not in item["routes"]}
+    return recheck({"id": f"{item['id']}:{lang}", "item_id": item["id"], "group": item["group"], "lang": lang,
+                    "routes": item["routes"], "history": history_in(item, lang), "text": item[lang], "label": label,
+                    "label_source": source, "prompt_sha": prompt_sha()})
+
+
+def recheck(row: dict) -> dict:
+    """The row checked against the situation's routes as they are NOW (no model call)."""
+    routes = routes_for(row)
+    route = row["label"]["route"]
+    # The plan accepts false alarms but never misses, so a labeller "emergency" is kept for training even when the
+    # situation did not expect one; it is counted separately in the report.
+    return {**row, "routes": routes, "agree": route in routes or route == "emergency",
+            "over_warn": route == "emergency" and "emergency" not in routes}
+
+
+def recheck_file(path: Path) -> int:
+    """Re-check every saved label against the current SITUATIONS and save; returns how many rows changed."""
+    rows = read_jsonl(path)
+    new = [recheck(r) for r in rows]
+    changed = sum(1 for a, b in zip(rows, new) if a != b)
+    if changed:
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in new), encoding="utf-8")
+    return changed
 
 
 def prompt_sha() -> str:

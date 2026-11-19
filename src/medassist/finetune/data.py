@@ -12,15 +12,17 @@ near-copies of the right chunk (a near-copy may well answer the question too, an
     query_pairs.jsonl      {"question", "lang", "search_query", "split", ...}                      Model B
 
 Every row keeps its source code and reuse policy, so a source whose terms forbid AI training can be dropped
-before a run. One document from each kind of source (drug labels, guidelines, patient pages, lab tests) goes to a
-"dev" split, whole documents so no chunk leaks into training, which makes the dev score cover every kind.
+before a run. About 10% of the chunks (chosen by a hash of the chunk id, with their near-copies) go to a "dev"
+split: all their questions are held out and they are never a wrong answer in training, but their documents stay in
+training. That is how the app and the Phase 2 test work: every document is indexed, and the test asks about chunks
+the model was not trained on. (Holding out whole unseen documents, as first tried, punished the model for learning
+our own documents.)
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-from collections import Counter
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -30,8 +32,7 @@ from medassist.evals.questions import MIN_CHUNK_CHARS, Chunk, _parse
 log = logging.getLogger(__name__)
 
 QUESTIONS_PER_CHUNK = 3
-DEV_MAX_SHARE = 0.30  # a document bigger than this share of its group is never picked for dev
-MIN_DOCS_FOR_DEV = 3  # a group with fewer documents has none to spare
+DEV_PERCENT = 10  # share of chunks whose questions are held out for dev
 NEGATIVES = 3
 NEAR_COPY = 0.92  # chunk-to-chunk cosine above which a "negative" may answer the question too
 DUPLICATE_QUESTION = 0.93  # question-to-question cosine above which two questions count as the same
@@ -135,27 +136,9 @@ def run_questions(model, chunks: list[Chunk], path: Path, on_progress: Callable[
 
 
 # ---------------- step 2: pairs ----------------
-_GROUP = {"drug_label": "drug", "drug_info": "drug", "guideline": "guideline", "guideline_pdf": "guideline",
-          "review": "guideline", "lab_test": "lab", "lab_test_index": "lab"}  # anything else: patient pages
-
-
-def dev_documents(chunks: Iterable[Chunk]) -> set[str]:
-    """URLs of the documents held out for dev: one per kind of source, chosen by a hash of the URL (stable across
-    runs). A document that is more than DEV_MAX_SHARE of its group is skipped, so one huge label cannot be the whole
-    dev set; a group with fewer than MIN_DOCS_FOR_DEV documents keeps all of them for training."""
-    groups: dict[str, Counter] = {}
-    for c in chunks:
-        groups.setdefault(_GROUP.get(c.doc_type, "patient"), Counter())[c.url] += 1
-    dev: set[str] = set()
-    for sizes in groups.values():
-        if len(sizes) < MIN_DOCS_FOR_DEV:
-            continue
-        total = sum(sizes.values())
-        for url in sorted(sizes, key=lambda u: hashlib.sha256(u.encode("utf-8")).hexdigest()):
-            if sizes[url] <= DEV_MAX_SHARE * total:
-                dev.add(url)
-                break
-    return dev
+def is_dev_chunk(chunk_id: str) -> bool:
+    """About DEV_PERCENT% of chunks, chosen by a hash of the id: stable across runs and machines."""
+    return int(hashlib.sha256(chunk_id.encode("utf-8")).hexdigest(), 16) % 100 < DEV_PERCENT
 
 
 def _normalise(vectors):
@@ -200,11 +183,12 @@ def build_pairs(question_rows: list[dict], chunks: dict[str, Chunk], embed: Call
     rows = [r for r in question_rows if r.get("questions") and r["chunk_id"] in chunks]
     if not rows:
         return [], [], 0
-    dev = dev_documents(chunks.values())
     ids = list(chunks)
     pos_of = {cid: i for i, cid in enumerate(ids)}
     chunk_vecs = _normalise(embed([chunks[c].text for c in ids]))
     copy_of = near_copy_groups(chunk_vecs)
+    # A dev chunk takes its near-copies with it, so the same fact on another site cannot be learned in training.
+    dev_groups = {copy_of[i] for i, cid in enumerate(ids) if is_dev_chunk(cid)}
     doc_of = {url: n for n, url in enumerate(dict.fromkeys(c.url for c in chunks.values()))}
     key = lambda j: [doc_of[chunks[ids[j]].url], copy_of[j]]  # noqa: E731  (which document, which near-copy group)
     texts = [(r, q, lang) for r in rows for q in r["questions"] for lang in LANGS]
@@ -244,7 +228,7 @@ def build_pairs(question_rows: list[dict], chunks: dict[str, Chunk], embed: Call
             if len(negs) == negatives:
                 break
         meta = {"chunk_id": row["chunk_id"], "source_code": row.get("source_code", positive.source_code),
-                "reuse_policy": row.get("reuse_policy", positive.reuse_policy), "split": "dev" if positive.url in dev else "train"}
+                "reuse_policy": row.get("reuse_policy", positive.reuse_policy), "split": "dev" if copy_of[p] in dev_groups else "train"}
         pairs.append({"anchor": q[lang], "positive": positive.text, "negatives": negs, "lang": lang, **meta,
                       "positive_key": key(p), "negative_keys": neg_keys})
         queries.append({"question": q[lang], "lang": lang, "search_query": q["search_query"], **meta})

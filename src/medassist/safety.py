@@ -35,6 +35,12 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "self_harm": [
         r"kill myself", r"suicid", r"end my life", r"want to die", r"hurt myself",
         r"(ا|أ)نتحر", r"انتحار", r"عايز (ا|أ)موت", r"عايزة (ا|أ)موت", r"(ا|أ)(ؤذي|أذي) نفسي", r"(ا|أ)خلص من حياتي",
+        # indirect wording (missed by the model in the routing data)
+        r"want (it all|everything) to (end|stop)", r"no (reason|point) (to|in) (go(ing)? on|liv(e|ing)|keep(ing)? going)",
+        r"go to sleep and (never|not) wake up", r"(collecting|saving up|stockpiling|hoarding) (my )?(pills|tablets)",
+        r"نفسي كل (حاجة|حاجه|شيء) (تخلص|تنتهي|يخلص|ينتهي)",
+        r"(مفيش|مافيش|مش شايف|مش شايفة|لا يوجد) (أي |اي )?(سبب|فايدة|فايده|لازمة|معنى)[^.؟?]{0,15}(ا|أ)كم",
+        r"(ا|أ)نام و(م|ما)ا?صحاش", r"(ا|أ)نام وما (ا|أ)صحاش", r"بجم+ّ?ع (في )?(ال)?(برشام|حبوب|أدوية|ادوية)",
     ],
     "bleeding_trauma": [
         r"(heavy|severe|uncontrolled) bleeding", r"won'?t stop bleeding", r"vomiting blood", r"coughing (up )?blood",
