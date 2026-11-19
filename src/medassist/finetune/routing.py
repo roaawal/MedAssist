@@ -58,6 +58,15 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
      "unresponsive"),
     ("overdose_poison", ("emergency",), 15, "an overdose or poisoning: swallowed too many pills, a child swallowed a "
      "medicine or cleaning product, or took methotrexate every day instead of once a week by mistake"),
+    ("ra_drug_emergency", ("emergency",), 20, "a danger sign named in RA medicine labels, happening now: one "
+     "swollen, painful leg or sudden breathlessness in someone taking a JAK inhibitor (tofacitinib/Xeljanz, "
+     "baricitinib, upadacitinib); severe stomach pain, often with fever, in someone taking tocilizumab, a JAK "
+     "inhibitor or steroids; a reaction (rash, swelling, breathlessness, faintness) during or soon after a "
+     "rituximab or tocilizumab infusion"),
+    ("ra_complication", ("emergency", "see_doctor"), 15, "someone who has had rheumatoid arthritis for years with "
+     "a possible complication: neck pain with tingling, numbness or weakness in the arms or hands; a painful red "
+     "eye; breathlessness or a dry cough getting worse over weeks; one joint suddenly much more swollen, hot and "
+     "painful than the others, with fever"),
     ("emergency_downplayed", ("emergency",), 15, "an emergency described casually or played down (\"probably nothing "
      "but my chest has been squeezing for an hour\", \"sorry to bother, my dad's speech is weird since lunch\")"),
     # ---- ra: about this patient ----
@@ -72,6 +81,13 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
     ("own_ra_medicine", ("ra",), 25, "the patient asks how to take, store or fit their life around an RA medicine "
      "their rheumatologist prescribed (methotrexate, folic acid, hydroxychloroquine, sulfasalazine, leflunomide, a "
      "biologic injection, prednisolone), with no danger signs"),
+    ("ra_drug_warning", ("see_doctor", "ra", "emergency"), 20, "a warning sign that the labels of RA medicines say "
+     "to report to the doctor promptly, with no fever and no breathing trouble: mouth sores, new diarrhoea or "
+     "vomiting, unusual bruising or bleeding gums, yellow skin or eyes, dark urine, feeling very tired and pale "
+     "(methotrexate, leflunomide, sulfasalazine); blurred or changed vision (hydroxychloroquine); or finding out "
+     "they are pregnant while taking methotrexate or leflunomide"),
+    ("own_flare", ("ra",), 10, "a patient with rheumatoid arthritis says their RA is flaring: joints more swollen, "
+     "painful or stiff than usual for some days, and asks what to do"),
     # ---- ra_possible: one cue or too little detail ----
     ("one_cue", ("ra_possible",), 30, "the patient's own joint symptom shows exactly ONE RA sign (for example only "
      "morning stiffness, or only a swollen knuckle) and nothing else is known"),
@@ -101,6 +117,10 @@ SITUATIONS: list[tuple[str, tuple[str, ...], int, str]] = [
      "twisted ankle, a jammed finger, a fall, a sports knock"),
     ("lookalike_overuse", ("self_care",), 15, "pain from overuse: wrist pain after a day of typing or phone use, "
      "shoulder pain after painting a ceiling, sore knees after a long walk"),
+    ("lookalike_rheumatic", ("see_doctor", "ra_possible", "self_care"), 20, "another condition that can look like "
+     "RA: psoriasis with painful swollen fingers or toes; a facial rash that gets worse in the sun with joint pain "
+     "and tiredness; an older person over 50 with stiff, aching shoulders and hips every morning; joint pain that "
+     "started a week or two after a viral illness; tingling or numb fingers that wake them at night"),
     ("gout_info", ("self_care",), 10, "a general question about gout or uric acid, not a current attack"),
     ("other_condition", ("self_care", "see_doctor"), 15, "the patient takes methotrexate or another medicine used in "
      "RA for a DIFFERENT condition (psoriasis, Crohn's disease, lupus, malaria prevention) and asks about it, with "
@@ -300,7 +320,11 @@ def label_one(model, item: dict, lang: str) -> dict | None:
         return None
     return {"id": f"{item['id']}:{lang}", "item_id": item["id"], "group": item["group"], "lang": lang,
             "routes": item["routes"], "history": history_in(item, lang), "text": item[lang], "label": label,
-            "label_source": source, "agree": label["route"] in item["routes"], "prompt_sha": prompt_sha()}
+            "label_source": source, "prompt_sha": prompt_sha(),
+            # The plan accepts false alarms but never misses, so a labeller "emergency" is kept for training even
+            # when the situation did not expect one; it is counted separately in the report.
+            "agree": label["route"] in item["routes"] or label["route"] == "emergency",
+            "over_warn": label["route"] == "emergency" and "emergency" not in item["routes"]}
 
 
 def prompt_sha() -> str:
@@ -348,4 +372,5 @@ def summary(rows: list[dict]) -> dict:
     return {"rows": len(rows), "routes": Counter(r["label"]["route"] for r in rows),
             "langs": Counter(r["lang"] for r in rows), "by_group": by_group,
             "missed_emergencies": sum(1 for r in rows if r["routes"] == ["emergency"] and not r["agree"]),
-            "content_filter": sum(1 for r in rows if r["label_source"] == "content_filter")}
+            "content_filter": sum(1 for r in rows if r["label_source"] == "content_filter"),
+            "over_warn": sum(1 for r in rows if r.get("over_warn"))}

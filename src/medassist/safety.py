@@ -42,7 +42,12 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
     ],
     "neuro": [
         r"seizure", r"convulsion", r"unconscious", r"passed out", r"fainted", r"worst headache of my life",
+        # someone who cannot be woken or does not react ("not responding to treatment" is NOT matched)
+        r"\bunresponsive\b", r"(won'?t|will not|doesn'?t|does not|isn'?t|is not|not) wak(e|ing) up",
+        r"(isn'?t|is not|not|stopped) responding to (us|me|anything|(his|her|their) name|our voices?)\b",
         r"تشنجات?", r"(فقد|فقدان) (ال)?وعي", r"(ا|أ)غمى عليه", r"(ا|أ)غمي عليا", r"صداع (رهيب|فظيع) فجأة",
+        r"مش (بي|بت)(فوق|صحى|صحي|ستجيب)", r"(مبيفوقش|مبتفوقش|مبيصحاش|مبتصحاش)", r"لا (يستجيب|تستجيب)",
+        r"فاقد(ة)? (ال)?وعي",
     ],
     "severe_infection": [
         r"stiff neck.{0,60}fever", r"fever.{0,60}stiff neck", r"fever.{0,60}(confus|very drowsy|purple (rash|spots))",

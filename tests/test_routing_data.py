@@ -25,7 +25,7 @@ def test_situations_cover_every_route_with_many_emergencies():
     assert expected == set(ROUTES)
     total = sum(n for _, _, n, _, _ in situations)
     emergency = sum(n for _, routes, n, _, _ in situations if routes == ("emergency",))
-    assert 600 <= total <= 700 and emergency / total > 0.25
+    assert 700 <= total <= 800 and emergency / total > 0.25
     assert len({g for g, *_ in situations}) == len(situations)  # group names are unique (they make the ids)
 
 
@@ -120,3 +120,12 @@ def test_labels_from_an_older_prompt_are_made_again_and_kept_as_a_backup(tmp_pat
     assert routing.run_labels(FakeListChatModel(responses=[reply]), items, path) == 3
     assert (tmp_path / "routing_labels.oldprompt.bak.jsonl").exists()
     assert all(r["prompt_sha"] == routing.prompt_sha() for r in routing.read_jsonl(path))
+
+
+def test_an_extra_emergency_is_kept_but_counted():
+    item = {"id": "minor:000", "group": "minor", "routes": ["self_care"], "en": "help chest pain what to do",
+            "ar": "ألم صدر", "ar_eg": "وجع صدر"}
+    reply = json.dumps({"route": "emergency", "ra_cues": [], "search_query": "chest pain first aid", "summary": ""})
+    row = routing.label_one(FakeListChatModel(responses=[reply]), item, "en")
+    assert row["agree"] and row["over_warn"]
+    assert routing.summary([row])["over_warn"] == 1 and routing.summary([row])["missed_emergencies"] == 0

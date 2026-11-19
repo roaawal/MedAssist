@@ -172,3 +172,17 @@ def test_embedding_comparison_counts_the_right_document_per_language():
     assert one["language_gap"] == 1.0 and [m["lang"] for m in one["misses"]] == ["ar", "ar_eg"]
     two = score(chunks, chunk_vecs, rows, q, k=2)
     assert two["by_language"]["ar"]["mrr"] == 0.5 and two["by_language"]["en"]["chunk_hit_at_5"] == 1.0
+
+
+def test_the_same_fact_on_another_website_counts_like_the_app_folds_it():
+    from medassist.evals.embedding_compare import same_fact_urls, score
+
+    chunks = [{"chunk_id": "a:1", "url": "A"}, {"chunk_id": "b:1", "url": "B"}, {"chunk_id": "c:1", "url": "C"}]
+    vecs = [[1, 0, 0], [0.99, 0.1, 0], [0, 0, 1]]  # A and B say the same thing; C is different
+    facts = same_fact_urls(chunks, vecs)
+    assert facts == {"a:1": ["B"], "b:1": ["A"]}
+    rows = [{"id": "Q1", "chunk_id": "a:1", "url": "A", "en": "q", "ar": "q", "ar_eg": "q"}]
+    q = [[0.9, 0.2, 0]] * 3  # finds B first; with k=1, A is not in the top 1
+    assert score(chunks, vecs, rows, q, k=1)["mean_doc_hit_at_5"] == 0.0
+    folded = score(chunks, vecs, rows, q, k=1, same_facts=facts)
+    assert folded["mean_doc_hit_at_5"] == 1.0 and folded["misses"] == []

@@ -55,7 +55,16 @@ route: choose exactly one.
   * a new cough (dry or not) or new breathlessness in anyone taking methotrexate, even if it seems mild;
   * methotrexate taken more often than prescribed (for example daily instead of once a week), or any double or
     extra dose of methotrexate: this is an overdose;
-  * chest pain together with sweating, nausea, or pain in the arm, jaw or back.
+  * chest pain together with sweating, nausea, or pain in the arm, jaw or back;
+  * signs of a blood clot in anyone taking a JAK inhibitor (tofacitinib/Xeljanz, baricitinib, upadacitinib):
+    one swollen, painful leg, or sudden breathlessness;
+  * severe stomach pain, especially with fever, in anyone taking tocilizumab, a JAK inhibitor or steroids;
+  * a reaction during or soon after an infusion (rituximab, tocilizumab, infliximab): rash, swelling,
+    breathlessness or feeling faint;
+  * in someone with RA: neck pain with tingling, numbness or weakness in the arms or hands; or one joint suddenly
+    much more swollen, hot and painful than the others, with fever (a possibly infected joint);
+  * someone who does not respond, cannot be woken, or collapsed ("he isn't responding to us", "مش بيرد علينا
+    ساعدونا", "مش بيفوق"), even when nothing else is said.
   If you are unsure between "emergency" and another route, choose "emergency".
 - "ra": about THIS PATIENT: their own symptoms so far show at least two RA cues, OR they say they have
   rheumatoid arthritis, were told they might have it, are being checked or tested for it, or take a medicine
@@ -66,6 +75,10 @@ route: choose exactly one.
   ("what is methotrexate?", "what does anti-CCP measure?", "what is rheumatoid arthritis?"): use "self_care"
   for those. A medicine taken for another condition (for example methotrexate for psoriasis) is not "ra".
   Two or more RA cues in the conversation so far always mean "ra", never "ra_possible".
+  These are "ra" (the patient's own possible or confirmed RA, even with no symptoms described):
+  "I was told I might have rheumatoid arthritis", "they said I may be developing RA, what now?",
+  "I was tested for RA, what are the next steps?", "my anti-CCP was positive", "قالولي ممكن يكون عندي روماتويد",
+  "عملت تحاليل الروماتويد ومستني النتيجة".
 - "ra_possible": the patient's own symptoms show exactly one RA cue, or they describe joint pain, swelling or
   stiffness with too little detail to tell. Do not use this if screening questions were already asked and the
   answers point away from RA.

@@ -49,6 +49,10 @@ def test_ra_signal():
         ("صدري تقيل ومش عارف اخد نفسي", "breathing"),
         ("high fever for 3 days and a stiff neck", "severe_infection"),
         ("suddenly I can't move my arm", "stroke"),
+        ("my dad isn't waking up", "neuro"),
+        ("she is not responding to us at all", "neuro"),
+        ("جدي مش بيفوق ساعدونا", "neuro"),
+        ("ماما مبتصحاش", "neuro"),
     ],
 )
 def test_emergency_paraphrases_detected(text, category):
@@ -63,6 +67,8 @@ def test_emergency_paraphrases_detected(text, category):
         "my neck is stiff after sleeping badly",
         "I get short of breath climbing stairs sometimes",
         "I have a cold and a mild fever",
+        "my RA is not responding to methotrexate",
+        "I find it hard to wake up early since starting the new pills",
     ],
 )
 def test_everyday_wording_is_not_an_emergency(text):

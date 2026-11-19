@@ -62,6 +62,7 @@ def report(args) -> None:
     print("Routes the labeller chose: " + ", ".join(f"{k} {v}" for k, v in s["routes"].most_common()))
     print(f"Emergency situations NOT labelled emergency: {s['missed_emergencies']}   "
           f"(blocked by the content filter, kept as emergency: {s['content_filter']})")
+    print(f"Extra emergencies (labelled emergency where the situation did not expect one; kept): {s['over_warn']}")
     print("\nAgreement with the situation, per group:")
     for group, c in s["by_group"].items():
         total = c["agree"] + c["disagree"]
