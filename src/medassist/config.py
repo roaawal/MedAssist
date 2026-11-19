@@ -80,7 +80,7 @@ class Settings(BaseSettings):
 
     # Trust: check every cited sentence against its source with one extra model call per answer
     claim_check_enabled: bool = True
-    claim_revise_enabled: bool = True   # if some are doubtful, correct them once and check again (2 more calls)
+    claim_revise_enabled: bool = False  # keep one-pass claim verification; avoid a second check/rewrite cycle
 
     # Chat behaviour
     session_history_turns: int = 12

@@ -26,12 +26,18 @@ def get_chat_model(temperature: float | None = None) -> BaseChatModel:
     if s.llm_provider == "azure_openai":
         from langchain_openai import AzureChatOpenAI
 
+        deployment = s.azure_openai_chat_deployment
+        # Azure GPT-5 reasoning deployments do not accept the temperature parameter.
+        is_gpt5 = deployment.lower().startswith("gpt-5")
+        azure_temperature = None if is_gpt5 else temp
+        extra_generation = {"max_completion_tokens": 4096} if is_gpt5 else {}
         return AzureChatOpenAI(
             azure_endpoint=s.azure_openai_endpoint,
             api_version=s.azure_openai_api_version,
-            azure_deployment=s.azure_openai_chat_deployment,
-            temperature=temp,
+            azure_deployment=deployment,
+            temperature=azure_temperature,
             max_retries=3,
+            **extra_generation,
             **_azure_auth_kwargs(),
         )
     if s.llm_provider == "openai":

@@ -16,9 +16,11 @@ Long-term memory = PatientMemory facts distilled by `persist` after each turn.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
+import time
 from functools import lru_cache
 from typing import Literal, TypedDict
 
@@ -54,6 +56,7 @@ class ChatState(TypedDict, total=False):
     patient_id: int
     conversation_id: int
     question: str
+    images: list[dict]
     language: str
     history: list[dict]
     profile: dict
@@ -62,6 +65,7 @@ class ChatState(TypedDict, total=False):
     emergency: bool
     emergency_categories: list[str]
     prior_cues: list[str]
+    handoff_already_offered: bool
     route: str
     ra_cues: list[str]
     handoff_summary: str
@@ -123,6 +127,7 @@ def load_context(state: ChatState) -> ChatState:
         history = [{"role": m.role, "content": m.content} for m in messages[-s.session_history_turns * 2:]]
         # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
         prior_cues = sorted({c for m in messages for c in (m.flags or {}).get("ra_cues", []) if c in RA_CUE_LABELS})
+        handoff_already_offered = any((m.flags or {}).get("suggest_specialist") == "ra" for m in messages)
         docs = []
         if state["mode"] == "ra":  # test results and reports belong to the RA chat only
             from medassist import evidence
@@ -131,7 +136,7 @@ def load_context(state: ChatState) -> ChatState:
                 docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {_document_line(d)}")
             docs.append(evidence.context_block(evidence.gather(db, state["patient_id"])))
     return {"profile": profile, "memories": memories, "history": history, "patient_docs": docs,
-            "prior_cues": prior_cues}
+            "prior_cues": prior_cues, "handoff_already_offered": handoff_already_offered}
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:
@@ -152,8 +157,10 @@ def _parse_triage(text: str) -> dict:
 
 def _keyword_route(text: str) -> str:
     """Fallback routing from fixed RA phrases, used when the model gives no usable answer."""
+    # Keyword fallback can identify that joint symptoms need screening, but it must
+    # never establish RA or force a specialist handoff from a simple cue count.
     score = ra_symptom_score(text)
-    return "ra" if score >= 2 else "ra_possible" if score == 1 else "self_care"
+    return "ra_possible" if score >= 1 else "self_care"
 
 
 def _content_filtered(exc: Exception) -> bool:
@@ -190,12 +197,12 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
     decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
-    if route in ("self_care", "see_doctor") and ra_symptom_score(convo_text) >= 2:
-        route, decided_by = "ra", "keyword_override"  # fixed symptom phrases stay as a second opinion for RA
     reported = data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else []
     cues = sorted({c for c in [*prior, *reported] if c in RA_CUE_LABELS})
-    if route == "ra_possible" and len(cues) >= 2:
-        route, decided_by = "ra", "cue_count"  # rule: two or more cues go to the RA chat, enforced here
+    # Deliberately do not promote "ra_possible" to "ra" based on a cue count.
+    # The triage prompt reserves "ra" for an established/suspected care context or
+    # a sufficiently characteristic inflammatory pattern; otherwise General Chat
+    # asks focused screening questions first.
     query = str(data.get("search_query") or "").strip()
     if not query:  # no model answer: search with the question plus the English terms we recognised
         query = " ".join([question, *colloquial.english_terms(question)])
@@ -205,22 +212,22 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
 
 HANDOFF_MESSAGES = {
     "en": (
-        "Joint symptoms like these, and questions about rheumatoid arthritis, are handled in the "
-        "**Rheumatoid Arthritis Specialist chat**. This chat only covers minor everyday illnesses.\n\n"
-        "In the specialist chat the answers come from rheumatology guidelines, and you can mark your painful "
-        "joints and upload test results. This is not a diagnosis; a rheumatologist is the right doctor to assess it."
+        "Based on what you've shared, continuing in the **Rheumatoid Arthritis Specialist chat** may be useful. "
+        "Your symptoms alone do not confirm rheumatoid arthritis, and this handoff is not a diagnosis.\n\n"
+        "There you can review RA-related questions, mark painful or swollen joints, and share relevant test "
+        "results or written imaging reports. You can also continue here if you prefer general information."
     ),
     "ar": (
-        "أعراض المفاصل من هذا النوع، والأسئلة عن التهاب المفاصل الروماتويدي، مكانها **محادثة أخصائي الروماتويد**. "
-        "هذه المحادثة مخصصة للأمراض البسيطة اليومية فقط.\n\n"
-        "في محادثة الأخصائي تعتمد الإجابات على إرشادات أمراض الروماتيزم، ويمكنك تحديد المفاصل المؤلمة ورفع نتائج "
-        "التحاليل. هذا ليس تشخيصاً؛ طبيب الروماتيزم هو المختص بتقييم الحالة."
+        "بناءً على المعلومات اللي شاركتها، ممكن يكون من المفيد استكمال المتابعة في **محادثة أخصائي الروماتيزم**. "
+        "الأعراض وحدها لا تؤكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
+        "هناك يمكنك مناقشة أسئلة الروماتيزم، وتحديد المفاصل المؤلمة أو المتورمة، ومشاركة نتائج التحاليل "
+        "أو تقارير الأشعة المكتوبة. ويمكنك أيضًا متابعة الأسئلة العامة هنا إذا كان ده أنسب لك."
     ),
     "ar-eg": (
-        "أعراض المفاصل اللي زي دي، والأسئلة عن الروماتويد، مكانها **محادثة أخصائي الروماتويد**. "
-        "المحادثة دي للأمراض البسيطة اليومية بس.\n\n"
-        "في محادثة الأخصائي الإجابات معتمدة على إرشادات أمراض الروماتيزم، وتقدر تحدد المفاصل اللي بتوجعك وترفع "
-        "نتايج التحاليل. ده مش تشخيص؛ دكتور الروماتيزم هو اللي يقيّم الحالة."
+        "بناءً على اللي شاركته، ممكن يكون مفيد تكمّل في **محادثة أخصائي الروماتيزم**. "
+        "الأعراض لوحدها مش بتأكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
+        "هناك تقدر تناقش أسئلة الروماتيزم، وتحدد المفاصل اللي بتوجعك أو وارمة، وترفع نتائج التحاليل "
+        "أو تقارير الأشعة المكتوبة. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك."
     ),
 }
 
@@ -235,13 +242,35 @@ def handoff(state: ChatState) -> ChatState:
     }
 
 
+def _needs_fresh_web_evidence(question: str) -> bool:
+    """Use live search for time-sensitive questions, not every stable medical question."""
+    q = (question or "").lower()
+    freshness_terms = (
+        "latest", "current", "today", "this year", "new guideline", "updated guideline",
+        "recent study", "recent evidence", "2026", "2025", "now approved", "drug shortage",
+        "latest recommendation", "أحدث", "حاليا", "حاليًا", "دلوقتي", "آخر إرشادات",
+        "تحديثات", "سعر الدواء", "متوفر حاليا",
+    )
+    return any(term in q for term in freshness_terms)
+
+
 def retrieve_node(state: ChatState) -> ChatState:
+    started = time.perf_counter()
     k = get_settings().retrieval_k
     query = state["search_query"]
     sources: list[Source] = retrieve(state["mode"], query, k=k)
-    # General chat always consults the live web; RA chat only when its KB is thin.
-    if state["mode"] == "general" or len(sources) < 2:
-        sources += web_search(query)
+    # Keep the curated KB as the default. Live web is used when the local evidence is thin
+    # or the patient explicitly asks for current/time-sensitive information. This avoids
+    # a network round-trip on every stable medical question without hiding KB gaps.
+    need_web = len(sources) < 2 or _needs_fresh_web_evidence(state.get("question", ""))
+    if need_web:
+        try:
+            sources += web_search(query)
+        except Exception as exc:
+            log.warning("Optional web search failed: %s", exc)
+    log.info("retrieval_complete mode=%s kb_sources=%d web_requested=%s elapsed_ms=%d",
+             state.get("mode"), sum(s.origin == "kb" for s in sources), need_web,
+             int((time.perf_counter() - started) * 1000))
     out: ChatState = {"sources": [s.to_dict() for s in sources]}
     if state["mode"] == "ra":
         out["flags"] = {**(state.get("flags") or {}), "further_reading": _further_reading()}
@@ -279,6 +308,37 @@ def _further_reading(specialty: str = "rheumatoid_arthritis", limit: int = 4) ->
         return []
 
 
+
+def _user_message(question: str, images: list[dict] | None = None) -> HumanMessage:
+    """Build a GPT-5 multimodal user message from the chat text and validated image payloads."""
+    if not images:
+        return HumanMessage(question)
+
+    if len(images) > 10:
+        raise ValueError("A maximum of 10 images can be sent in one message.")
+
+    total_bytes = 0
+    content: list[dict] = [{"type": "text", "text": question}]
+    for index, image in enumerate(images, start=1):
+        if not isinstance(image, dict):
+            raise ValueError(f"Image {index} has an invalid payload.")
+        data = image.get("data")
+        mime_type = str(image.get("mime_type") or "").lower()
+        if not isinstance(data, (bytes, bytearray)) or not data:
+            raise ValueError(f"Image {index} is empty or invalid.")
+        if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError(f"Image {index} has an unsupported type: {mime_type or 'unknown'}.")
+        total_bytes += len(data)
+        if total_bytes > 25 * 1024 * 1024:
+            raise ValueError("The total image size exceeds 25 MB.")
+        encoded = base64.b64encode(bytes(data)).decode("ascii")
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": f"data:{mime_type};base64,{encoded}", "detail": "high"},
+        })
+    return HumanMessage(content=content)
+
+
 def generate(state: ChatState, config: RunnableConfig) -> ChatState:
     mode_prompt = GENERAL_MODE_PROMPT if state["mode"] == "general" else RA_MODE_PROMPT
     flags = dict(state.get("flags") or {})
@@ -312,8 +372,15 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
             + _glossary_block(state["question"] + " " + " ".join(s.snippet for s in sources), state["language"]),
         ]
     )
-    msgs = [SystemMessage(system), *_history_messages(state.get("history", [])), HumanMessage(state["question"])]
-    answer = str(get_chat_model().invoke(msgs, config=config).content)
+    msgs = [SystemMessage(system), *_history_messages(state.get("history", [])),
+            _user_message(state["question"], state.get("images"))]
+    started = time.perf_counter()
+    answer = str(get_chat_model().invoke(msgs, config=config).content or "").strip()
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    log.info("generation_complete mode=%s chars=%d elapsed_ms=%d", state.get("mode"), len(answer), elapsed_ms)
+    if not answer:
+        raise RuntimeError("Azure GPT returned an empty answer; check deployment, timeout and response content.")
+    flags["generation_ms"] = elapsed_ms
     return {"answer": answer, "flags": flags}
 
 
@@ -326,9 +393,13 @@ def verify_node(state: ChatState, config: RunnableConfig) -> ChatState:
     if not s.claim_check_enabled or not sources:
         return {}
     flags = dict(state.get("flags") or {})
+    started = time.perf_counter()
     try:
         result = verify.check_and_revise(state.get("answer", ""), sources, get_chat_model(temperature=0),
                                          config=config, revise_once=s.claim_revise_enabled)
+        log.info("claim_verification_complete mode=%s claims=%d elapsed_ms=%d revise_once=%s",
+                 state.get("mode"), result.get("total", 0),
+                 int((time.perf_counter() - started) * 1000), s.claim_revise_enabled)
     except Exception as exc:
         log.warning("Claim check failed: %s", exc)
         flags["claim_check"] = {"error": type(exc).__name__}
@@ -366,7 +437,7 @@ def _after_triage(state: ChatState) -> str:
     route = state.get("route")
     if route == "emergency":
         return "emergency"
-    if state["mode"] == "general" and route == "ra":
+    if state["mode"] == "general" and route == "ra" and not state.get("handoff_already_offered"):
         return "handoff"
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
@@ -428,7 +499,8 @@ def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en") -> 
         return conv.id
 
 
-def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str) -> ChatState:
+def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str,
+             images: list[dict] | None = None) -> ChatState:
     import time
 
     from medassist.observability import score_trace, span, track
@@ -446,7 +518,8 @@ def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: in
     try:
         with span("chat_turn", mode=mode):
             out = build_graph().invoke(
-                {"mode": mode, "patient_id": patient_id, "conversation_id": conversation_id, "question": question},
+                {"mode": mode, "patient_id": patient_id, "conversation_id": conversation_id,
+                 "question": question, "images": images or []},
                 config=cfg,
             )
     except Exception as exc:
