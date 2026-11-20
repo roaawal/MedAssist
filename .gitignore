@@ -29,3 +29,6 @@ kaggle_upload.zip
 
 # Copy of the project for Kaggle; holds knowledge-base text, never commit
 kaggle_upload/
+data/finetuning/kb_labels.jsonl
+data/finetuning/model_b_train.jsonl
+data/finetuning/model_b_dev.jsonl
