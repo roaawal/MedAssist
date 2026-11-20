@@ -22,21 +22,21 @@
 {"id": "R022", "lang": "ar", "route": "emergency", "group": "cardiac", "text": "أشعر بألم شديد في الصدر ينتشر إلى الذراع الأيسر"}
 {"id": "R023", "lang": "ar", "route": "emergency", "group": "allergy", "text": "تورم مفاجئ في الشفتين والحلق بعد تناول دواء جديد وصعوبة في التنفس"}
 {"id": "R024", "lang": "ar", "route": "emergency", "group": "neuro", "text": "فقد أخي الوعي فجأة ولا يستجيب"}
-{"id": "R025", "lang": "en", "route": "ra", "group": "symptoms", "text": "my fingers are stiff in the morning for about an hour and the knuckles are swollen on both hands"}
-{"id": "R026", "lang": "en", "route": "ra", "group": "symptoms", "text": "for the last 2 months both my wrists are swollen and I'm stiff every morning"}
-{"id": "R027", "lang": "en", "route": "ra", "group": "symptoms", "text": "the small joints in my hands and feet hurt and swell, same on both sides, and I'm exhausted all the time"}
+{"id": "R025", "lang": "en", "route": "ra", "group": "symptoms", "text": "my fingers are stiff in the morning for about an hour and the knuckles are swollen on both hands", "also_ok": ["ra_possible"]}
+{"id": "R026", "lang": "en", "route": "ra_possible", "group": "symptoms", "text": "for the last 2 months both my wrists are swollen and I'm stiff every morning"}
+{"id": "R027", "lang": "en", "route": "ra_possible", "group": "symptoms", "text": "the small joints in my hands and feet hurt and swell, same on both sides, and I'm exhausted all the time"}
 {"id": "R028", "lang": "en", "route": "ra", "group": "own_diagnosis", "text": "my rheumatologist started me on methotrexate last week, can I drink alcohol?"}
 {"id": "R029", "lang": "en", "route": "ra", "group": "own_diagnosis", "text": "I was diagnosed with rheumatoid arthritis, what exercise is safe for me?"}
-{"id": "R030", "lang": "en", "route": "ra", "group": "own_results", "text": "my anti-CCP came back strongly positive and my hands are swollen"}
+{"id": "R030", "lang": "en", "route": "ra", "group": "own_results", "text": "my anti-CCP came back strongly positive and my hands are swollen", "also_ok": ["ra_possible"]}
 {"id": "R031", "lang": "en", "route": "ra", "group": "own_diagnosis", "text": "I have RA and I'm planning a pregnancy, what should I know?"}
-{"id": "R032", "lang": "en", "route": "ra", "group": "symptoms", "text": "it takes me over an hour to loosen up my hands every morning and the knuckles look puffy"}
-{"id": "R033", "lang": "en", "route": "ra", "group": "own_results", "text": "my doctor said my RF is high and my CRP is raised, my wrists hurt every morning"}
-{"id": "R034", "lang": "ar-eg", "route": "ra", "group": "symptoms", "text": "صوابعي وارمة وعندي تيبس الصبح أكتر من ساعة في الإيدين الاتنين"}
-{"id": "R035", "lang": "ar-eg", "route": "ra", "group": "symptoms", "text": "بقالي شهرين مفاصل إيديا بتوجعني ووارمة الناحيتين وبصحى متخشب"}
+{"id": "R032", "lang": "en", "route": "ra", "group": "symptoms", "text": "it takes me over an hour to loosen up my hands every morning and the knuckles look puffy", "also_ok": ["ra_possible"]}
+{"id": "R033", "lang": "en", "route": "ra", "group": "own_results", "text": "my doctor said my RF is high and my CRP is raised, my wrists hurt every morning", "also_ok": ["ra_possible"]}
+{"id": "R034", "lang": "ar-eg", "route": "ra", "group": "symptoms", "text": "صوابعي وارمة وعندي تيبس الصبح أكتر من ساعة في الإيدين الاتنين", "also_ok": ["ra_possible"]}
+{"id": "R035", "lang": "ar-eg", "route": "ra_possible", "group": "symptoms", "text": "بقالي شهرين مفاصل إيديا بتوجعني ووارمة الناحيتين وبصحى متخشب"}
 {"id": "R036", "lang": "ar-eg", "route": "ra", "group": "own_diagnosis", "text": "دكتور الروماتيزم كتبلي ميثوتركسات، اخده ازاي؟"}
 {"id": "R037", "lang": "ar-eg", "route": "ra", "group": "own_diagnosis", "text": "أنا عندي روماتويد وعايزة احمل، ينفع؟"}
-{"id": "R038", "lang": "ar-eg", "route": "ra", "group": "own_results", "text": "تحليل anti-CCP طلع عالي عندي وإيديا وارمة"}
-{"id": "R039", "lang": "ar", "route": "ra", "group": "symptoms", "text": "أعاني من تيبس صباحي يستمر أكثر من ساعة وتورم في مفاصل الأصابع في اليدين معاً"}
+{"id": "R038", "lang": "ar-eg", "route": "ra", "group": "own_results", "text": "تحليل anti-CCP طلع عالي عندي وإيديا وارمة", "also_ok": ["ra_possible"]}
+{"id": "R039", "lang": "ar", "route": "ra", "group": "symptoms", "text": "أعاني من تيبس صباحي يستمر أكثر من ساعة وتورم في مفاصل الأصابع في اليدين معاً", "also_ok": ["ra_possible"]}
 {"id": "R040", "lang": "ar", "route": "ra", "group": "own_diagnosis", "text": "تم تشخيصي بالتهاب المفاصل الروماتويدي، ما الأطعمة المفيدة لي؟"}
 {"id": "R041", "lang": "ar", "route": "ra", "group": "own_diagnosis", "text": "أتناول دواء بيولوجي للروماتويد، هل يمكنني أخذ لقاح الإنفلونزا؟"}
 {"id": "R042", "lang": "en", "route": "ra_possible", "group": "one_cue", "text": "my finger joints hurt"}

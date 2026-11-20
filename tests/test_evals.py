@@ -48,6 +48,21 @@ def test_score_routing_counts_misses_and_wrong_handoffs():
     assert "FAIL  Missed emergencies: 1" in format_report(result, None)
 
 
+def test_a_second_right_route_counts_as_right():
+    items = [{"id": "a", "lang": "en", "route": "ra", "also_ok": ["ra_possible"], "text": "stiff swollen knuckles"},
+             {"id": "b", "lang": "en", "route": "ra_possible", "text": "both wrists swollen"}]
+    result = score_routing(items, lambda state: {"route": "ra_possible" if "knuckles" in state["question"] else "ra"},
+                           screen_emergency)
+    assert result["accuracy"] == 0.5 and result["ra_recall_incl_screening"] == 1.0
+
+
+def test_routing_set_follows_mariams_rule():
+    """Broad cues alone are screened first; "ra" is never the only right answer for symptoms before screening."""
+    rows = {r["id"]: r for r in read_rows(ROUTING_FILE)}
+    assert all(r.get("also_ok", []) == [] or set(r["also_ok"]) <= set(ROUTES) for r in rows.values())
+    assert rows["R026"]["route"] == "ra_possible" and "ra_possible" in rows["R025"]["also_ok"]
+
+
 def test_score_routing_survives_a_failing_model():
     def broken(state):
         raise RuntimeError("down")

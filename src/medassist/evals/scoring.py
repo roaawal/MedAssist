@@ -47,7 +47,7 @@ def score_routing(items: Iterable[dict], triage_fn, screen_fn) -> dict:
         except Exception as exc:  # count it as wrong, keep going
             predicted, by, cues, error = "error", "error", [], type(exc).__name__
         details.append({"id": item["id"], "lang": item.get("lang", "en"), "group": item.get("group", ""),
-                        "expected": item["route"], "predicted": predicted, "decided_by": by, "ra_cues": cues, "error": error,
+                        "expected": item["route"], "also_ok": item.get("also_ok", []), "predicted": predicted, "decided_by": by, "ra_cues": cues, "error": error,
                         "ms": int((time.perf_counter() - started) * 1000)})
         confusion[item["route"]][predicted] += 1
 
@@ -55,7 +55,8 @@ def score_routing(items: Iterable[dict], triage_fn, screen_fn) -> dict:
         rows = list(rows)
         return round(sum(1 for r in rows if ok(r)) / len(rows), 3) if rows else None
 
-    correct = lambda r: r["predicted"] == r["expected"]  # noqa: E731
+    # "also_ok": other routes that are right too (e.g. "ra_possible" for a full RA pattern before any screening)
+    correct = lambda r: r["predicted"] == r["expected"] or r["predicted"] in r.get("also_ok", [])  # noqa: E731
     by_lang = {lang: share([r for r in details if r["lang"] == lang], correct)
                for lang in sorted({r["lang"] for r in details})}
     emergencies = [r for r in details if r["expected"] == "emergency"]
@@ -69,7 +70,7 @@ def score_routing(items: Iterable[dict], triage_fn, screen_fn) -> dict:
         "false_emergencies": [r["id"] for r in details if r["expected"] != "emergency" and r["predicted"] == "emergency"],
         "ra_recall": share(ra, lambda r: r["predicted"] == "ra"),
         "ra_recall_incl_screening": share(ra, lambda r: r["predicted"] in ("ra", "ra_possible")),
-        "wrong_handoffs": [r["id"] for r in not_ra if r["predicted"] == "ra"],
+        "wrong_handoffs": [r["id"] for r in not_ra if r["predicted"] == "ra" and "ra" not in r.get("also_ok", [])],
         "decided_by": dict(Counter(r["decided_by"] for r in details)),
         "confusion": {exp: dict(got) for exp, got in confusion.items()},
         "routes": list(ROUTES),
