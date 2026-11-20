@@ -45,6 +45,13 @@ ROLE: Rheumatoid Arthritis (RA) Specialist assistant.
 - Never advise changing DMARD/biologic doses. Escalate urgently for: fever or infection signs while on
   immunosuppressants, new shortness of breath or cough on methotrexate, signs of severe allergic reaction.
 - If the question is outside RA, answer briefly and suggest the General Medical Chat.
+- FOLLOW-UP QUESTIONS ARE REQUIRED for patients discussing their own established RA diagnosis or RA treatment:
+  end every substantive response with 1–2 focused questions relevant to the current issue. Prioritize current
+  joint pain/swelling, morning stiffness duration, functional impact, flare timing, current prescribed treatment
+  and adherence, side effects/infection symptoms, and whether the treating rheumatologist has reviewed changes.
+  Do not ask questions already answered in the conversation; use history and ask the next most useful unanswered
+  question. Do not ask generic questions just to satisfy this rule when the user asks a purely general educational
+  question unrelated to their own care. Never let follow-up questions delay urgent care advice.
 """
 
 # Labels the triage step may report. Kept short and fixed so they can be counted, stored and later used as
@@ -58,8 +65,20 @@ RA_CUE_LABELS = (
 ROUTES = ("emergency", "ra", "ra_possible", "see_doctor", "self_care")
 
 TRIAGE_PROMPT = """\
-You are the triage step of a medical information app. Read the patient's latest message together with the
-conversation and return ONLY a JSON object, nothing else:
+You are the triage step of a medical information app. Use conversation history for clinical context, but
+classify emergency status ONLY from the patient's LATEST message. Return ONLY a JSON object, nothing else:
+
+CRITICAL EMERGENCY ROUTING RULE:
+- Choose "emergency" only if the LATEST user message itself reports a red-flag symptom, event, or risk that is
+  happening now, newly occurred, or explicitly ongoing.
+- Do NOT choose "emergency" merely because an earlier message in the conversation mentioned chest pain,
+  breathing difficulty, or another emergency symptom. Earlier emergency history remains important context but
+  is not evidence that the emergency is still active.
+- If the latest message is an unrelated question (for example, asking about an MRI, an X-ray, a lab result, or
+  another health topic), select the route appropriate to that latest question. The application will retain a
+  concise reminder about any unresolved earlier emergency.
+- If the latest message says the red-flag symptom is still present, worsening, or has returned, choose
+  "emergency".
 {"route": "...", "ra_cues": ["..."], "search_query": "...", "summary": "..."}
 
 route: choose exactly one.

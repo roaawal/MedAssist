@@ -484,7 +484,7 @@ def render_claim_check(check: dict | None, lang: str) -> None:
 
 
 def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int | None = None,
-                 show_specialist: bool = True) -> None:
+                 conversation_id: int | None = None, show_specialist: bool = True) -> None:
     """Render answer extras; show the specialist handoff only on its latest occurrence."""
     flags = flags or {}
     render_claim_check(flags.get("claim_check"), lang)
@@ -494,8 +494,28 @@ def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int |
             try:
                 st.page_link("pages/7_Hospitals.py", label=t("emergency_find_hospital", lang),
                              icon=":material/near_me:")
-            except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
+            except Exception:
                 pass
+            if flags.get("emergency_status") == "resolved":
+                st.caption(_tx("emergency_already_assessed", lang, "Patient marked this alert as medically assessed.",
+                               "تم تسجيل أن هذا التنبيه خضع للتقييم الطبي."))
+            elif patient_id and conversation_id and key:
+                if st.button(
+                    _tx("emergency_assessed", lang, "I have contacted emergency services / been medically assessed",
+                        "تواصلت مع الإسعاف / تم تقييمي طبياً"),
+                    key=f"emergency-assessed-{key}",
+                ):
+                    from medassist.graphs.chat import update_emergency_status
+                    update_emergency_status(patient_id, conversation_id)
+                    st.success(_tx("emergency_status_saved", lang, "Thank you. The earlier alert is marked as assessed.",
+                                   "شكراً، تم تسجيل أن التنبيه السابق خضع للتقييم الطبي."))
+                    st.rerun()
+    elif flags.get("emergency_context"):
+        st.info(_tx(
+            "emergency_unresolved_reminder", lang,
+            "Earlier you reported symptoms that may need urgent assessment. If they are still happening or have not been medically assessed, contact emergency services (Egypt: 123) now. If they have been assessed, mark the earlier alert as assessed in that message.",
+            "ذكرت سابقاً أعراضاً قد تحتاج إلى تقييم عاجل. إذا كانت ما زالت موجودة أو لم يتم تقييمك طبياً، اتصل بالإسعاف (في مصر: 123) الآن. إذا تم تقييمك، حدّث حالة التنبيه من الرسالة السابقة."
+        ))
     if flags.get("further_reading"):
         with st.expander("🔗 " + ("قراءات إضافية" if lang.startswith("ar") else "Further reading")):
             for r in flags["further_reading"]:
@@ -872,13 +892,6 @@ def render_chat(mode: str, lang: str) -> None:
             if joint_marks:
                 st.caption(t("joint_map_attached", lang))
         with st.chat_message("assistant"):
-            streamed = st.empty()
-            streamed_text = []
-
-            def _show_token(token: str) -> None:
-                streamed_text.append(token)
-                streamed.markdown("".join(streamed_text))
-
             with st.spinner("…"):
                 try:
                     result = run_chat(
@@ -888,8 +901,6 @@ def render_chat(mode: str, lang: str) -> None:
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
-            # Verification may safely revise the streamed draft; always display and save final verified text.
-            streamed.empty()
             render_text(result["answer"], "new-answer")
             render_sources(result.get("sources", []), lang)
             render_flags(result.get("flags", {}), lang, show_specialist=True)

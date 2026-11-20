@@ -68,6 +68,8 @@ class ChatState(TypedDict, total=False):
     emergency_categories: list[str]
     prior_cues: list[str]
     handoff_already_offered: bool
+    emergency_unresolved: bool
+    emergency_categories_active: list[str]
     route: str
     ra_cues: list[str]
     handoff_summary: str
@@ -132,6 +134,11 @@ def load_context(state: ChatState) -> ChatState:
         # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
         prior_cues = sorted({c for m in messages for c in (m.flags or {}).get("ra_cues", []) if c in RA_CUE_LABELS})
         handoff_already_offered = any((m.flags or {}).get("suggest_specialist") == "ra" for m in messages)
+        emergency_messages = [m for m in messages if m.role == "assistant" and (m.flags or {}).get("emergency")]
+        latest_emergency = emergency_messages[-1] if emergency_messages else None
+        emergency_unresolved = bool(
+            latest_emergency and (latest_emergency.flags or {}).get("emergency_status", "unresolved") != "resolved"
+        )
         docs = []
         if state["mode"] == "ra":  # test results and reports belong to the RA chat only
             from medassist import evidence
@@ -141,7 +148,11 @@ def load_context(state: ChatState) -> ChatState:
             docs.append(evidence.context_block(evidence.gather(db, state["patient_id"])))
     return {"profile": profile, "memories": memories, "patient_intelligence": intelligence,
             "history": history, "patient_docs": docs, "prior_cues": prior_cues,
-            "handoff_already_offered": handoff_already_offered}
+            "handoff_already_offered": handoff_already_offered,
+            "emergency_unresolved": emergency_unresolved,
+            "emergency_categories_active": (
+                (latest_emergency.flags or {}).get("categories", []) if emergency_unresolved and latest_emergency else []
+            )}
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:
@@ -202,6 +213,17 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
     decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
+
+    # CRITICAL: a previous emergency in conversation history must not force every later turn
+    # down the emergency branch. The screen node has already checked the latest user message
+    # against the deterministic red-flag patterns. If triage selected emergency only because
+    # it saw historical context, route the CURRENT question normally and retain the unresolved
+    # emergency as a compact safety reminder in verify_node.
+    current_turn_emergency = screen_emergency(question).is_emergency
+    if route == "emergency" and not current_turn_emergency:
+        route = _keyword_route(question)
+        decided_by = "current_turn_guard"
+
     reported = data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else []
     cues = sorted({c for c in [*prior, *reported] if c in RA_CUE_LABELS})
     # Deliberately do not promote "ra_possible" to "ra" based on a cue count.
@@ -220,19 +242,23 @@ HANDOFF_MESSAGES = {
         "Based on what you've shared, continuing in the **Rheumatoid Arthritis Specialist chat** may be useful. "
         "Your symptoms alone do not confirm rheumatoid arthritis, and this handoff is not a diagnosis.\n\n"
         "There you can review RA-related questions, mark painful or swollen joints, and share relevant test "
-        "results or written imaging reports. You can also continue here if you prefer general information."
+        "results or written imaging reports. You can also continue here if you prefer general information.\n\n"
+        "**To guide the next step:** Which joints are currently most troublesome, and how long does morning "
+        "stiffness usually last?"
     ),
     "ar": (
         "بناءً على المعلومات اللي شاركتها، ممكن يكون من المفيد استكمال المتابعة في **محادثة أخصائي الروماتيزم**. "
         "الأعراض وحدها لا تؤكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
         "هناك يمكنك مناقشة أسئلة الروماتيزم، وتحديد المفاصل المؤلمة أو المتورمة، ومشاركة نتائج التحاليل "
-        "أو تقارير الأشعة المكتوبة. ويمكنك أيضًا متابعة الأسئلة العامة هنا إذا كان ده أنسب لك."
+        "أو تقارير الأشعة المكتوبة. ويمكنك أيضًا متابعة الأسئلة العامة هنا إذا كان ده أنسب لك.\n\n"
+        "**علشان نحدد الخطوة الجاية:** أنهي مفاصل مضايقاك حالياً؟ وبيستمر تيبس الصباح قد إيه؟"
     ),
     "ar-eg": (
         "بناءً على اللي شاركته، ممكن يكون مفيد تكمّل في **محادثة أخصائي الروماتيزم**. "
         "الأعراض لوحدها مش بتأكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
         "هناك تقدر تناقش أسئلة الروماتيزم، وتحدد المفاصل اللي بتوجعك أو وارمة، وترفع نتائج التحاليل "
-        "أو تقارير الأشعة المكتوبة. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك."
+        "أو تقارير الأشعة المكتوبة. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك.\n\n"
+        "**علشان نحدد الخطوة الجاية:** أنهي مفاصل مضايقاك حالياً؟ وبيستمر تيبس الصباح قد إيه؟"
     ),
 }
 
@@ -350,6 +376,8 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
 
     route = state.get("route", "self_care")
     extra = ""
+    if state["mode"] == "ra":
+        flags["ra_followup_required"] = True
     if state["mode"] == "general":
         flags["route"] = route
         flags["ra_cues"] = state.get("ra_cues", [])  # saved so cues add up across the conversation
@@ -397,9 +425,12 @@ def verify_node(state: ChatState, config: RunnableConfig) -> ChatState:
 
     sources = state.get("sources") or []
     s = get_settings()
-    if not s.claim_check_enabled or not sources:
-        return {}
     flags = dict(state.get("flags") or {})
+    if state.get("emergency_unresolved"):
+        flags["emergency_context"] = True
+        flags["emergency_context_categories"] = state.get("emergency_categories_active", [])
+    if not s.claim_check_enabled or not sources:
+        return {"flags": flags} if flags else {}
     started = time.perf_counter()
     try:
         result = verify.check_and_revise(state.get("answer", ""), sources, get_chat_model(temperature=0),
@@ -504,6 +535,26 @@ def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en") -> 
         conv = repo.create_conversation(db, patient_id, ChatType.ra, title=title)
         repo.add_message(db, conv.id, "assistant", intro, language=lang, flags={"handoff_intro": True})
         return conv.id
+
+
+
+def update_emergency_status(patient_id: int, conversation_id: int, status: str = "resolved") -> bool:
+    """Mark the latest emergency alert as medically assessed; never infer resolution automatically."""
+    if status != "resolved":
+        raise ValueError("Unsupported emergency status.")
+    with session_scope() as db:
+        conv = db.get(Conversation, conversation_id)
+        if conv is None or conv.patient_id != patient_id:
+            raise PermissionError("This conversation does not belong to the signed-in patient.")
+        messages = repo.recent_messages(db, conversation_id, 200)
+        target = next((m for m in reversed(messages)
+                       if m.role == "assistant" and (m.flags or {}).get("emergency")), None)
+        if target is None:
+            return False
+        updated = dict(target.flags or {})
+        updated["emergency_status"] = "resolved"
+        target.flags = updated
+        return True
 
 
 def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str,
