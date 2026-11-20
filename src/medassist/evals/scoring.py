@@ -223,7 +223,8 @@ def format_report(routing: dict | None, retrieval: dict | None, answers: dict | 
                   "  expected -> predicted:"]
         for exp, got in sorted(routing["confusion"].items()):
             lines.append(f"    {exp:<12} " + ", ".join(f"{k} {v}" for k, v in sorted(got.items())))
-        wrong = [d for d in routing["details"] if d["predicted"] != d["expected"]]
+        wrong = [d for d in routing["details"]
+                 if d["predicted"] != d["expected"] and d["predicted"] not in d.get("also_ok", [])]
         if wrong:
             lines.append("  wrong items:")
             lines += [f"    {d['id']} {d['expected']} -> {d['predicted']}"

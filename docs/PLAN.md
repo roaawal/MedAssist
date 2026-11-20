@@ -79,7 +79,7 @@ Every message gets one decision before anything else happens.
 
 | Route | When | What the patient gets |
 |---|---|---|
-| Emergency | Fixed phrase matches, **or** the routing model says emergency | "Go to hospital now" and the nearest-hospital button. No AI answer. |
+| Emergency | Fixed phrase matches, **or** the routing model says emergency | "Go to hospital now" and the nearest-hospital button first, then the chat goes on: one question about how urgent it is and what to do meanwhile (decided 2026-11-21: a soft safety net, so the decision is not left to one message) |
 | RA | The patient's own symptoms may be RA, or they say they have RA (general questions about RA are answered normally) | A short handoff message and a button that opens the RA chat with a summary of what was said. No web search. |
 | See a doctor | Serious but not an emergency | A brief answer plus "book a doctor visit" |
 | Small illness | Everything else | The normal answer with web search |

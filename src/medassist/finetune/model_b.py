@@ -93,11 +93,11 @@ def run_kb_labels(model, rows: list[dict], path: Path, on_progress: Callable[[in
     return written
 
 
-def to_example(text: str, history: list[dict], label: dict) -> dict:
-    """One training example: the app's triage input, then the JSON answer."""
+def to_example(text: str, history: list[dict], label: dict, short: bool = False) -> dict:
+    """One training example: the app's triage input (full rules, or Model B's short instructions), then the answer."""
     from medassist.graphs.chat import triage_messages
 
-    msgs, _ = triage_messages(text, history, [])
+    msgs, _ = triage_messages(text, history, [], short=short)
     answer = {k: label[k] for k in ("route", "ra_cues", "search_query", "summary")}
     return {"messages": [*({"role": _ROLES[m.type], "content": str(m.content)} for m in msgs),
                          {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)}]}
@@ -107,8 +107,11 @@ def is_dev_message(item_id: str) -> bool:
     return int(hashlib.sha256(item_id.encode("utf-8")).hexdigest()[:8], 16) % 100 < DEV_SHARE
 
 
-def build(routing_rows: list[dict], kb_rows: list[dict]) -> tuple[list[dict], list[dict], dict]:
-    """(train examples, dev examples, counts). Each example also records where it came from."""
+def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
+          repeat_routing: int = 1) -> tuple[list[dict], list[dict], dict]:
+    """(train examples, dev examples, counts). Each example also records where it came from.
+    repeat_routing: each patient message appears this many times in TRAIN (not dev), so the 1,970 patient messages
+    are not outweighed by the 6,700 knowledge-base questions."""
     sha = prompt_sha()
     train, dev, left_out = [], [], Counter()
     for r in routing_rows:
@@ -119,9 +122,12 @@ def build(routing_rows: list[dict], kb_rows: list[dict]) -> tuple[list[dict], li
         elif not _never_trained_as_non_emergency(r["text"], r["label"]["route"]):
             left_out["routing: fixed emergency phrase, not labelled emergency"] += 1
         else:
-            ex = {**to_example(r["text"], r["history"], r["label"]), "kind": "routing", "lang": r["lang"],
+            ex = {**to_example(r["text"], r["history"], r["label"], short), "kind": "routing", "lang": r["lang"],
                   "route": r["label"]["route"]}
-            (dev if is_dev_message(r["item_id"]) else train).append(ex)
+            if is_dev_message(r["item_id"]):
+                dev.append(ex)
+            else:
+                train.extend([ex] * repeat_routing)
     for r in kb_rows:
         if r.get("prompt_sha") != sha:
             left_out["knowledge base: older prompt"] += 1
@@ -130,13 +136,38 @@ def build(routing_rows: list[dict], kb_rows: list[dict]) -> tuple[list[dict], li
         elif not _never_trained_as_non_emergency(r["text"], r["label"]["route"]):
             left_out["knowledge base: fixed emergency phrase, not labelled emergency"] += 1
         else:
-            ex = {**to_example(r["text"], [], r["label"]), "kind": "kb", "lang": r["lang"],
+            ex = {**to_example(r["text"], [], r["label"], short), "kind": "kb", "lang": r["lang"],
                   "route": r["label"]["route"]}
             (dev if r["split"] == "dev" else train).append(ex)
     counts = {"train": len(train), "dev": len(dev), "left_out": left_out,
               "train_by_kind": Counter(e["kind"] for e in train), "train_routes": Counter(e["route"] for e in train),
               "train_langs": Counter(e["lang"] for e in train)}
     return train, dev, counts
+
+
+def test_examples(items: list[dict], short: bool = False) -> list[dict]:
+    """The routing test set (data/eval/routing.jsonl) in the training-file format, so the Kaggle script can run
+    Model B on it. The final assistant message holds only the expected route; it is never shown to the model."""
+    out = []
+    for item in items:
+        label = {"route": item["route"], "ra_cues": [], "search_query": "", "summary": ""}
+        ex = to_example(item["text"], item.get("history", []), label, short)
+        out.append({**ex, "id": item["id"], "lang": item["lang"], "route": item["route"],
+                    "also_ok": item.get("also_ok", [])})
+    return out
+
+
+def model_b_route(reply: str) -> str:
+    """The route in one Model B reply, or "" if it has none the app could use (the app then uses its keyword
+    fallback)."""
+    from medassist.graphs.prompts import ROUTES
+
+    start, end = reply.find("{"), reply.rfind("}")
+    try:
+        route = json.loads(reply[start:end + 1]).get("route")
+    except (ValueError, AttributeError):
+        route = None
+    return route if route in ROUTES else ""
 
 
 def write_jsonl(rows: list[dict], path: Path) -> None:

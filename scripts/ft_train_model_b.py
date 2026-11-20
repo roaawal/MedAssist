@@ -4,6 +4,8 @@
     python ft_train_model_b.py --limit 40 --eval-limit 10   # a quick check (about 10 minutes): it runs, and how long a step takes
     python ft_train_model_b.py                               # train 1 epoch, then check the dev examples
     python ft_train_model_b.py --eval-only                   # check the dev examples again with the saved adapter
+    python ft_train_model_b.py --eval-only --adapter <finished run>/model_b/adapter --eval-file routing_test_short.jsonl
+                                                             # Model B on the routing test set -> test_replies.jsonl
     python ft_train_model_b.py --resume-from /kaggle/input/<last run's output>/model_b   # the second run
 
 Needs model_b_train.jsonl and model_b_dev.jsonl (made by `scripts/ft_model_b.py build`) in --data. Stands alone: it
@@ -172,11 +174,14 @@ def train(args) -> bool:
 def evaluate(args) -> None:
     import torch
 
-    adapter = Path(args.out) / "adapter"
+    adapter = Path(args.adapter) if args.adapter else Path(args.out) / "adapter"
+    Path(args.out).mkdir(parents=True, exist_ok=True)
     tok, model = load_model(args.base, str(adapter))
     model.eval()
-    dev = read_jsonl(Path(args.data) / "model_b_dev.jsonl")
-    rows = eval_rows(dev, args.eval_limit)
+    if args.eval_file:  # e.g. the routing test set: every row, in order
+        rows = read_jsonl(Path(args.eval_file))
+    else:
+        rows = eval_rows(read_jsonl(Path(args.data) / "model_b_dev.jsonl"), args.eval_limit)
     replies = []
     t0 = time.time()
     for i, row in enumerate(rows, 1):
@@ -188,7 +193,8 @@ def evaluate(args) -> None:
         if i % 25 == 0 or i == len(rows):
             print(f"  checked {i}/{len(rows)} ({(time.time() - t0) / i:.1f} s each)", flush=True)
     s = score(rows, replies)
-    print(f"\nDev check on {s['n']} examples (all {s['emergencies']} dev emergencies + a random spread):")
+    what = Path(args.eval_file).name if args.eval_file else f"all {s['emergencies']} dev emergencies + a random spread"
+    print(f"\nCheck on {s['n']} examples ({what}), Model B alone, before the app's fixed phrases:")
     print(f"  Missed emergencies: {s['missed_emergencies']} of {s['emergencies']}   (must be 0)")
     print(f"  Right route:        {s['right'] / s['n']:.1%}")
     print(f"  Broken replies:     {s['broken']}")
@@ -196,8 +202,8 @@ def evaluate(args) -> None:
         f"{lang} {s['per_lang'][lang] / n:.1%}" for lang, n in sorted(s["per_lang_n"].items())))
     if s["confusion"]:
         print("  Wrong routes (wanted -> got): " + ", ".join(f"{k} {v}" for k, v in s["confusion"].most_common()))
-    report = Path(args.out) / "dev_check.jsonl"
-    report.write_text("".join(json.dumps({"lang": r["lang"], "want": r["route"], "question": r["messages"][-2]["content"],
+    report = Path(args.out) / ("test_replies.jsonl" if args.eval_file else "dev_check.jsonl")
+    report.write_text("".join(json.dumps({"id": r.get("id"), "lang": r["lang"], "want": r["route"], "question": r["messages"][-2]["content"],
                                           "reply": rep}, ensure_ascii=False) + "\n" for r, rep in zip(rows, replies)),
                       encoding="utf-8")
     print(f"  Every reply is in {report}")
@@ -217,6 +223,8 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="train on only this many examples (a quick check)")
     ap.add_argument("--eval-limit", type=int, default=250, help="dev examples to check after training")
     ap.add_argument("--eval-only", action="store_true")
+    ap.add_argument("--adapter", help="the trained adapter folder (default: --out/adapter), e.g. a finished run's output")
+    ap.add_argument("--eval-file", help="check this file (same format, e.g. routing_test_short.jsonl) instead of dev")
     ap.add_argument("--max-hours", type=float, default=10.5,
                     help="save and stop after this long (Kaggle stops a run at 12 hours); run again to carry on")
     ap.add_argument("--resume-from", help="a previous run's output folder (holding checkpoints/) to carry on from")

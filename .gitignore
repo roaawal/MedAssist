@@ -37,3 +37,6 @@ data/finetuning/model_b_short_dev.jsonl
 kaggle_model_b_short/
 kaggle_model_b/
 kaggle_model_b*.zip
+data/finetuning/routing_test*.jsonl
+kaggle_model_b_short_v2/
+data/finetuning/model_b_*.jsonl

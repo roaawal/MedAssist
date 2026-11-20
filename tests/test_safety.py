@@ -108,3 +108,29 @@ def test_symptom_score_ignores_disease_test_and_drug_names():
 )
 def test_negated_emergency_phrases(text, expected):
     assert screen_emergency(text).is_emergency is expected
+
+
+@pytest.mark.parametrize(
+    "text,category",
+    [
+        ("I cut myself again and it's deeper than usual", "self_harm"),  # Model B missed it
+        ("I keep cutting myself when I feel bad", "self_harm"),
+        ("بجرح نفسي كل ما أزعل", "self_harm"),
+        ("My right leg is swollen and painful, and I started taking tofacitinib recently.", "blood_clot"),
+        ("ساقي اليمنى منتفخة ومؤلمة، وبدأت بتناول التوفاسيتينيب مؤخرًا.", "blood_clot"),
+        ("رجلي اليمين منتفخة وبتوجع، وأنا لسه بادئ التوفاسيتينيب.", "blood_clot"),
+        ("I take Xeljanz and my calf is swollen and red", "blood_clot"),
+    ],
+)
+def test_model_b_misses_are_caught_by_fixed_phrases(text, category):
+    assert category in screen_emergency(text).categories
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I cut myself while cooking", "قطعت صباعي وأنا بطبخ", "can tofacitinib cause leg swelling?",
+     "I take tofacitinib, my fingers are swollen", "my leg is not swollen, I take xeljanz",
+     "رجلي مش وارمة وباخد التوفاسيتينيب"],
+)
+def test_cut_and_jak_lookalikes_are_not_emergencies(text):
+    assert not screen_emergency(text).is_emergency

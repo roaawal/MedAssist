@@ -1,15 +1,19 @@
 """LangGraph consultation graph, shared by the General and RA specialist chats.
 
-    START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
-                    └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
-                                               ├─(RA, General chat)→ handoff ───────┤
-                                               ├─(RA possible, General)→ generate ──┤   (screening questions)
-                                               └─→ retrieve → generate ─────────────┴→ persist → END
+    START → screen → load_context → triage ─┬─(emergency)→ emergency ─┬─→ retrieve → generate ──┐
+                                            │                          ├─(self-harm)→ generate ──┤
+                                            │                          └─(blocked)─────────────────┤
+                                            ├─(RA, General chat)→ handoff ───────────────────────┤
+                                            ├─(RA possible, General)→ generate ──────────────────┤ (screening)
+                                            └─→ retrieve → generate ─────────────────────────────┴→ persist → END
 
 `generate` is always followed by `verify`, which checks each cited sentence against its source (verify.py).
 
 `screen` matches fixed emergency phrases. `triage` is one model call that returns the route, the RA cues seen so
-far and the search query; either of them can declare an emergency.
+far and the search query; either of them can declare an emergency. An emergency is a soft safety net: the warning
+with the emergency number is shown first, then the chat carries on (a question about how urgent it is, and what to
+do while getting help), so the decision is not left to one message. Only a message Azure's filter blocks ends with
+the warning alone.
 
 Session memory   = recent messages of this conversation (Postgres).
 Long-term memory = PatientMemory facts distilled by `persist` after each turn.
@@ -33,7 +37,7 @@ from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    GENERAL_MODE_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
 )
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
@@ -85,11 +89,14 @@ def screen(state: ChatState) -> ChatState:
 
 
 def emergency(state: ChatState) -> ChatState:
+    """The warning comes first, whatever the model thinks: the fixed phrases are a safety net it cannot override.
+    The chat then carries on (see _after_emergency)."""
     categories = state.get("emergency_categories") or ["triage"]  # "triage" = raised by the routing model
     return {
+        "route": "emergency",
         "answer": emergency_message(state["language"], categories),
         "sources": [],
-        "flags": {"emergency": True, "categories": categories, "route": "emergency"},
+        "flags": {**(state.get("flags") or {}), "emergency": True, "categories": categories, "route": "emergency"},
     }
 
 
@@ -163,10 +170,12 @@ def _content_filtered(exc: Exception) -> bool:
     return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
 
 
-def triage_messages(question: str, history: list[dict], prior: list[str]) -> tuple[list[BaseMessage], str]:
-    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same."""
+def triage_messages(question: str, history: list[dict], prior: list[str],
+                    short: bool = False) -> tuple[list[BaseMessage], str]:
+    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same.
+    short=True: Model B's short instructions (MODEL_B_PROMPT) instead of the full rules."""
     hints = colloquial.hint_block(question)
-    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+    system = (MODEL_B_PROMPT if short else TRIAGE_PROMPT) + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
         f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
     return [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)], hints
 
@@ -287,7 +296,10 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
 
     route = state.get("route", "self_care")
     extra = ""
-    if state["mode"] == "general":
+    warning = state.get("answer", "") if flags.get("emergency") else ""
+    if warning:  # the emergency warning is already in the answer; carry the conversation on below it
+        extra = EMERGENCY_FOLLOWUP_PROMPT
+    elif state["mode"] == "general":
         flags["route"] = route
         flags["ra_cues"] = state.get("ra_cues", [])  # saved so cues add up across the conversation
         if route == "ra_possible":
@@ -315,8 +327,14 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
         ]
     )
     msgs = [SystemMessage(system), *_history_messages(state.get("history", [])), HumanMessage(state["question"])]
-    answer = str(get_chat_model().invoke(msgs, config=config).content)
-    return {"answer": answer, "flags": flags}
+    if not warning:
+        return {"answer": str(get_chat_model().invoke(msgs, config=config).content), "flags": flags}
+    try:
+        follow_up = str(get_chat_model().invoke(msgs, config=config).content).strip()
+    except Exception as exc:  # the warning alone is still a complete, safe answer
+        log.warning("Emergency follow-up failed: %s", exc)
+        follow_up = ""
+    return {"answer": warning + ("\n\n" + follow_up if follow_up else ""), "flags": flags}
 
 
 def verify_node(state: ChatState, config: RunnableConfig) -> ChatState:
@@ -360,18 +378,22 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
     return {}
 
 
-def _after_screen(state: ChatState) -> str:
-    return "emergency" if state.get("emergency") else "load_context"
-
-
 def _after_triage(state: ChatState) -> str:
     route = state.get("route")
-    if route == "emergency":
+    if state.get("emergency") or route == "emergency":  # fixed phrases or the model
         return "emergency"
     if state["mode"] == "general" and route == "ra":
         return "handoff"
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
+    return "retrieve"
+
+
+def _after_emergency(state: ChatState) -> str:
+    if state.get("route_decided_by") == "content_filter":
+        return "persist"  # Azure blocked the message, so it would block the follow-up too: the warning alone
+    if "self_harm" in (state.get("emergency_categories") or []):
+        return "generate"  # a supportive reply, no search
     return "retrieve"
 
 
@@ -390,8 +412,9 @@ def build_graph():
     g.add_node("persist", persist)
 
     g.add_edge(START, "screen")
-    g.add_conditional_edges("screen", _after_screen, {"emergency": "emergency", "load_context": "load_context"})
-    g.add_edge("emergency", "persist")
+    g.add_edge("screen", "load_context")
+    g.add_conditional_edges("emergency", _after_emergency,
+                            {"persist": "persist", "generate": "generate", "retrieve": "retrieve"})
     g.add_edge("load_context", "triage")
     g.add_conditional_edges("triage", _after_triage, {
         "emergency": "emergency", "handoff": "handoff", "generate": "generate", "retrieve": "retrieve"})

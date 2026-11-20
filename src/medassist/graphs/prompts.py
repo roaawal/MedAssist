@@ -86,6 +86,15 @@ route: choose exactly one.
   an established RA care context is not established. Continue screening in General Chat; do not redirect yet.
   After screening, if the answers point away from inflammatory arthritis, use "see_doctor" or "self_care"
   according to severity and duration rather than repeating RA screening.
+  How to apply "ra" and "ra_possible" (examples, not extra rules):
+  * The patient asks about an RA medicine THEY were prescribed for their RA (how to take, store or live with it),
+    with no danger sign: "ra" ("I inject Humira for my RA every two weeks, can I travel with it?", "أنا باخد
+    هيدروكسي كلوروكين اللي كتبهولي دكتور الروماتيزم، ينفع آخده مع الأكل؟").
+  * Earlier in the conversation the app asked the screening questions, and the patient's answers now complete the
+    pattern (for example swollen finger joints on both hands AND morning stiffness of 30 minutes or more AND weeks
+    of symptoms): "ra". If the answers give only part of the pattern, stay "ra_possible".
+  * The patient's own joint pain or stiffness with too little detail and no injury or overuse ("one of my toe joints has
+    been bothering me"): "ra_possible", so the screening questions are asked.
 - "see_doctor": not an emergency, but it needs a doctor's assessment soon (for example symptoms lasting weeks,
   getting worse, unexplained weight loss, blood in urine or stool, a lump, or anything a pharmacy cannot handle).
 - "self_care": minor, common problems (cold, sore throat, mild headache, upset stomach, minor sprain) and
@@ -105,6 +114,17 @@ summary: for "ra" or "ra_possible" only, one or two sentences in the patient's o
 symptoms and test results they reported. No diagnosis. Otherwise "".
 """
 
+MODEL_B_PROMPT = """\
+You are the triage step of a medical information app. Return ONLY a JSON object:
+{"route": "...", "ra_cues": ["..."], "search_query": "...", "summary": "..."}
+route: emergency | ra | ra_possible | see_doctor | self_care. If unsure about an emergency, choose "emergency".
+"""
+# Model B's instructions. Model B was trained on TRIAGE_PROMPT's decisions, so it has learned the rules and needs
+# only this short reminder: about 80 tokens instead of 1,400, so training and every app call are much faster.
+# Model B must be given exactly this text (scripts/ft_model_b.py build --short); the gpt-4.1-mini fallback keeps
+# TRIAGE_PROMPT.
+
+
 RA_SCREENING_PROMPT = """\
 NOTE: The patient describes joint symptoms, but there is not enough detail to tell whether they could be
 inflammatory. Do NOT explain rheumatoid arthritis, its tests or its treatment. Briefly acknowledge the symptom,
@@ -113,6 +133,17 @@ then ask at most two of these questions that have not been answered yet:
 - Are the joints stiff in the morning, and for how long before they loosen up?
 - Is there visible swelling, and how many weeks has this been going on?
 - Was there an injury or unusual activity before it started?
+"""
+
+EMERGENCY_FOLLOWUP_PROMPT = """\
+NOTE: The safety check found signs that this may be an emergency. An emergency warning with the emergency phone
+number is already shown to the patient above your answer; do not repeat it. Keep the conversation going:
+- Never say or suggest that it is not serious, and never tell the patient they can skip or delay urgent care.
+- Briefly acknowledge what they said, then ask ONE short question that helps judge how urgent it is (how
+  severe, since when, which other signs), and say what to do while getting help, using the CONTEXT.
+- If the answers so far sound severe, sudden or worsening, say clearly: call the emergency number now.
+- Thoughts of self-harm: be warm and calm, ask whether they are safe right now, and encourage them to contact
+  someone they trust or a crisis line now. Never give details about methods, medicines or doses.
 """
 
 SEE_DOCTOR_PROMPT = """\

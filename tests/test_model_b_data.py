@@ -37,6 +37,16 @@ def test_an_example_is_the_app_triage_input_then_the_json_answer():
     assert json.loads(ex["messages"][-1]["content"]) == label
 
 
+def test_the_short_version_swaps_only_the_instructions():
+    from medassist.graphs.prompts import MODEL_B_PROMPT
+
+    label = {"route": "self_care", "ra_cues": [], "search_query": "q", "summary": ""}
+    full, short = model_b.to_example("a cold", [], label), model_b.to_example("a cold", [], label, short=True)
+    assert short["messages"][0]["content"].startswith(MODEL_B_PROMPT)
+    assert len(short["messages"][0]["content"]) < len(full["messages"][0]["content"]) / 5
+    assert short["messages"][1:] == full["messages"][1:]
+
+
 def _routing_row(item_id="minor:000", agree=True, route="self_care", text="a cold", sha=None):
     return {"id": f"{item_id}:en", "item_id": item_id, "group": item_id.split(":")[0], "lang": "en",
             "routes": ["self_care"], "history": [], "text": text, "agree": agree,
@@ -64,3 +74,20 @@ def test_all_languages_of_a_routing_message_land_in_the_same_split():
     assert len({model_b.is_dev_message("cardiac:004") for _ in range(3)}) == 1
     share = sum(model_b.is_dev_message(f"g:{i:03d}") for i in range(1000)) / 1000
     assert 0.05 < share < 0.15
+
+
+def test_the_test_set_file_and_reply_parsing():
+    items = [{"id": "R1", "lang": "en", "route": "ra", "also_ok": ["ra_possible"], "text": "swollen knuckles",
+              "history": [{"role": "user", "content": "my hands hurt"}, {"role": "assistant", "content": "Which?"}]}]
+    ex = model_b.test_examples(items, short=True)[0]
+    assert ex["id"] == "R1" and ex["also_ok"] == ["ra_possible"] and ex["messages"][-2]["content"] == "swollen knuckles"
+    assert [m["role"] for m in ex["messages"]] == ["system", "user", "assistant", "user", "assistant"]
+    assert model_b.model_b_route('sure {"route": "emergency", "ra_cues": []}') == "emergency"
+    assert model_b.model_b_route('{"route": "maybe"}') == "" and model_b.model_b_route("no json") == ""
+
+
+def test_patient_messages_can_be_repeated_in_train_only():
+    rows = [_routing_row(f"minor:{i:03d}") for i in range(40)]
+    train1, dev1, _ = model_b.build(rows, [])
+    train3, dev3, c = model_b.build(rows, [], repeat_routing=3)
+    assert len(train3) == 3 * len(train1) and len(dev3) == len(dev1) and c["train"] == len(train3)

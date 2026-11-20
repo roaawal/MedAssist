@@ -8,6 +8,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+_JAK = (r"(tofacitinib|xeljanz|baricitinib|olumiant|upadacitinib|rinvoq|jak inhibitor|"
+        r"(ال)?توفاسيتينيب|(ال)?باريسيتينيب|(ال)?(أ|ا)وباداسيتينيب|زيلجانز|اكسلجانز|أولومينت|رينفوك)")
+_MY_LEG = (r"(my (right |left )?(leg|calf)\b(?:(?!\bnot\b|n't|\bno\b).){0,25}(swollen|swelling|painful|hurts|red)|"
+           r"(swollen|painful) (right |left )?(leg|calf)|"
+           r"(ساقي|رجلي|بطة رجلي|سمانة رجلي)( (اليمنى|اليسرى|اليمين|الشمال))?(?:(?!مش |مو |ليست |غير |لا ).){0,20}(منتفخة|منتفخ|وارمة|وارم|متورمة|متورم)|"
+           r"(تورم|انتفاخ|ورم) (في )?(ساقي|رجلي|بطة رجلي|سمانة رجلي))")
+
 EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "cardiac": [
         r"chest (pain|tightness|pressure)", r"heart attack", r"pain (spreading|radiating) to (my )?(left )?arm",
@@ -41,6 +48,15 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
         r"نفسي كل (حاجة|حاجه|شيء) (تخلص|تنتهي|يخلص|ينتهي)",
         r"(مفيش|مافيش|مش شايف|مش شايفة|لا يوجد) (أي |اي )?(سبب|فايدة|فايده|لازمة|معنى)[^.؟?]{0,15}(ا|أ)كم",
         r"(ا|أ)نام و(م|ما)ا?صحاش", r"(ا|أ)نام وما (ا|أ)صحاش", r"بجم+ّ?ع (في )?(ال)?(برشام|حبوب|أدوية|ادوية)",
+        # cutting oneself as a habit or on purpose (missed by Model B); "I cut myself while cooking" is NOT matched
+        r"\bcut(ting)? myself (again|on purpose|deliberately|deeper)", r"\b(keep|kept|been|started|start) cutting myself",
+        r"\bcut(ting)? my (wrists?|arms?|thighs?)\b",
+        r"(بجرح|بقطع|أجرح|اجرح|بأذي) (في )?نفسي", r"(جرحت|قطعت) نفسي (تاني|تانى|مرة تانية|ثانية|مجددا|مجدداً|بالقصد|عمدا|عمداً)",
+        r"(جرحت|قطعت|بقطع|بجرح) (في )?(رسغي|معصمي|دراعي|ذراعي)",
+    ],
+    "blood_clot": [
+        # a swollen or painful leg in someone on a JAK inhibitor (missed by Model B in all three languages)
+        rf"{_JAK}.{{0,120}}{_MY_LEG}", rf"{_MY_LEG}.{{0,120}}{_JAK}",
     ],
     "bleeding_trauma": [
         r"(heavy|severe|uncontrolled) bleeding", r"won'?t stop bleeding", r"vomiting blood", r"coughing (up )?blood",

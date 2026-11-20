@@ -134,30 +134,80 @@ def test_see_doctor_route_adds_the_instruction_and_flag(monkeypatch, patient):
 
 def test_model_can_raise_an_emergency_the_phrases_missed(monkeypatch, patient):
     pid, code, cid = patient
-    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("emergency"), "[]"]))
-    _no_search(monkeypatch)
+    monkeypatch.setattr(chat, "get_chat_model", _fake([
+        _triage("emergency", query="crushing chest pressure jaw pain"), "How long has the pressure lasted?", "[]"]))
+    searched = []
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: searched.append(q) or [])
     question = "there is an elephant sitting on my ribs and my jaw aches"
     assert not chat.screen_emergency(question).is_emergency
     out = chat.run_chat("general", pid, code, cid, question)
     assert out["flags"]["emergency"] is True and out["flags"]["categories"] == ["triage"]
-    assert "emergency" in out["answer"].lower()
+    assert out["answer"].startswith(chat.emergency_message("en", ["triage"]))  # the warning comes first
+    assert out["answer"].endswith("How long has the pressure lasted?")  # then the chat carries on
+    assert searched == ["crushing chest pressure jaw pain"]
 
 
-def test_emergency_phrase_short_circuits_before_any_model_call(monkeypatch, patient):
+class _Recorder:
+    """A fake model that records each system prompt and answers from a list."""
+
+    def __init__(self, replies):
+        self.replies, self.prompts = list(replies), []
+
+    def invoke(self, msgs, config=None):
+        self.prompts.append(msgs[0].content)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return type("R", (), {"content": reply})()
+
+
+def test_an_emergency_phrase_warns_first_and_the_model_cannot_take_it_back(monkeypatch, patient):
     pid, code, cid = patient
-    calls = []
-
-    class Model:
-        def invoke(self, msgs, config=None):
-            calls.append(msgs[0].content)
-            return type("R", (), {"content": "[]"})()
-
-    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: Model())
-    _no_search(monkeypatch)
+    model = _Recorder([_triage("self_care"), "Is the pain spreading to your arm or jaw?", "[]"])
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
     out = chat.run_chat("general", pid, code, cid, "عندي ألم في الصدر ومش قادر اتنفس")
-    assert out["flags"]["emergency"] is True
-    assert "123" in out["answer"]
-    assert not any("triage step" in c for c in calls)  # routing model was never asked
+    assert out["flags"]["emergency"] is True and out["flags"]["route"] == "emergency"
+    assert "cardiac" in out["flags"]["categories"]
+    assert out["answer"].index("123") < out["answer"].index("Is the pain spreading")
+    assert "may be an emergency" in model.prompts[1]  # the follow-up was told an emergency is possible
+    assert "suggest_specialist" not in out["flags"]
+
+
+def test_self_harm_gets_a_supportive_follow_up_without_any_search(monkeypatch, patient):
+    pid, code, cid = patient
+    model = _Recorder([_triage("emergency"), "I'm here with you. Are you safe right now?", "[]"])
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    _no_search(monkeypatch)
+    out = chat.run_chat("general", pid, code, cid, "I cut myself again and it's deeper than usual")
+    assert "self_harm" in out["flags"]["categories"]
+    assert out["answer"].endswith("Are you safe right now?")
+
+
+def test_a_failed_follow_up_still_gives_the_warning(monkeypatch, patient):
+    pid, code, cid = patient
+    model = _Recorder([_triage("emergency"), RuntimeError("model down"), "[]"])
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+    out = chat.run_chat("general", pid, code, cid, "I have crushing chest pain")
+    assert out["answer"] == chat.emergency_message("en", ["cardiac"])
+
+
+def test_a_message_the_filter_blocks_gets_the_warning_alone(monkeypatch, patient):
+    pid, code, cid = patient
+
+    class Blocked(Exception):
+        code = "content_filter"
+
+    model = _Recorder([Blocked("filtered due to the prompt triggering content management policy"), "[]"])
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    _no_search(monkeypatch)
+    out = chat.run_chat("general", pid, code, cid, "something the filter blocks")
+    assert out["answer"] == chat.emergency_message("en", ["triage"])
+    assert len(model.prompts) == 2  # triage, then the memory step: no follow-up was attempted
 
 
 def test_broken_triage_falls_back_to_fixed_phrases(monkeypatch, patient):
