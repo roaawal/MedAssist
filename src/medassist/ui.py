@@ -872,6 +872,13 @@ def render_chat(mode: str, lang: str) -> None:
             if joint_marks:
                 st.caption(t("joint_map_attached", lang))
         with st.chat_message("assistant"):
+            streamed = st.empty()
+            streamed_text = []
+
+            def _show_token(token: str) -> None:
+                streamed_text.append(token)
+                streamed.markdown("".join(streamed_text))
+
             with st.spinner("…"):
                 try:
                     result = run_chat(
@@ -881,6 +888,8 @@ def render_chat(mode: str, lang: str) -> None:
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
+            # Verification may safely revise the streamed draft; always display and save final verified text.
+            streamed.empty()
             render_text(result["answer"], "new-answer")
             render_sources(result.get("sources", []), lang)
             render_flags(result.get("flags", {}), lang, show_specialist=True)

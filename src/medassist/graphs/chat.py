@@ -41,6 +41,7 @@ from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
 from medassist.observability import run_config
 from medassist import colloquial
+from medassist import patient_intelligence as patient_intel
 from medassist.rag.retriever import Source, format_context, retrieve
 from medassist.safety import SAFETY_SYSTEM_PROMPT, emergency_message, ra_symptom_score, screen_emergency
 from medassist.tools.glossary import load_glossary
@@ -61,6 +62,7 @@ class ChatState(TypedDict, total=False):
     history: list[dict]
     profile: dict
     memories: list[str]
+    patient_intelligence: dict
     patient_docs: list[str]
     emergency: bool
     emergency_categories: list[str]
@@ -122,7 +124,9 @@ def load_context(state: ChatState) -> ChatState:
         patient = repo.get_patient(db, state["patient_id"])
         profile = repo.patient_profile_dict(patient) if patient else {}
         profile["history"] = [f"{h.category}: {h.description}" for h in repo.list_history(db, state["patient_id"])[:20]]
-        memories = [m.fact for m in repo.recent_memories(db, state["patient_id"], s.long_term_memory_items)]
+        memory_rows = repo.recent_memories(db, state["patient_id"], max(s.long_term_memory_items * 8, 120))
+        memories = [m.fact for m in memory_rows[:s.long_term_memory_items]]
+        intelligence = patient_intel.build_patient_intelligence(memory_rows, repo.list_history(db, state["patient_id"]))
         messages = repo.recent_messages(db, state["conversation_id"], 200)
         history = [{"role": m.role, "content": m.content} for m in messages[-s.session_history_turns * 2:]]
         # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
@@ -135,8 +139,9 @@ def load_context(state: ChatState) -> ChatState:
             for d in repo.list_documents(db, state["patient_id"])[:8]:
                 docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {_document_line(d)}")
             docs.append(evidence.context_block(evidence.gather(db, state["patient_id"])))
-    return {"profile": profile, "memories": memories, "history": history, "patient_docs": docs,
-            "prior_cues": prior_cues, "handoff_already_offered": handoff_already_offered}
+    return {"profile": profile, "memories": memories, "patient_intelligence": intelligence,
+            "history": history, "patient_docs": docs, "prior_cues": prior_cues,
+            "handoff_already_offered": handoff_already_offered}
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:
@@ -364,6 +369,8 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
             response_language_instruction(state["language"]),
             "PATIENT PROFILE:\n" + json.dumps(profile, ensure_ascii=False, indent=1),
             "LONG-TERM MEMORY (facts from earlier consultations):\n" + ltm.format_memories(state.get("memories", [])),
+            "PATIENT INTELLIGENCE (longitudinal observations; verify with the patient, never diagnose from patterns):\n"
+            + patient_intel.format_patient_intelligence(state.get("patient_intelligence")),
             "PATIENT DOCUMENTS (extracted):\n" + ("\n".join(state.get("patient_docs", [])) or "(none)"),
             *([f"WORDS THE PATIENT USED (everyday meaning — interpret them this way):\n{state['term_hints']}"]
               if state.get("term_hints") else []),

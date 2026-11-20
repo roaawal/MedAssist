@@ -20,17 +20,17 @@ def _azure_auth_kwargs() -> dict:
 
 
 @lru_cache
-def get_chat_model(temperature: float | None = None) -> BaseChatModel:
+def get_chat_model(temperature: float | None = None, fast: bool = True) -> BaseChatModel:
     s = get_settings()
     temp = s.llm_temperature if temperature is None else temperature
     if s.llm_provider == "azure_openai":
         from langchain_openai import AzureChatOpenAI
 
-        deployment = s.azure_openai_chat_deployment
+        deployment = s.azure_openai_fast_deployment if fast else s.azure_openai_chat_deployment
         # Azure GPT-5 reasoning deployments do not accept the temperature parameter.
         is_gpt5 = deployment.lower().startswith("gpt-5")
         azure_temperature = None if is_gpt5 else temp
-        extra_generation = {"max_completion_tokens": 4096} if is_gpt5 else {}
+        extra_generation = {"max_completion_tokens": 4096, "reasoning_effort": "low"} if is_gpt5 else {}
         return AzureChatOpenAI(
             azure_endpoint=s.azure_openai_endpoint,
             api_version=s.azure_openai_api_version,
