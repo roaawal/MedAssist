@@ -1,7 +1,9 @@
 """Observability.
 
-- Langfuse: LLM traces (prompts, retrieved context, answers) for evaluation. Contains medical content, so it is
-  keyed by the pseudonymous patient code and should run in a data-residency-compliant deployment.
+- Langfuse: one trace per chat turn (every model call, timings, token counts) plus a "claims_supported" score.
+  Keyed by the pseudonymous patient code. Prompts and answers are redacted before they leave the app unless
+  LANGFUSE_CAPTURE_CONTENT=true (only for test accounts or synthetic eval runs, and only in a
+  data-residency-compliant deployment).
 - Azure Application Insights (OpenTelemetry): application health – requests, dependencies (Azure OpenAI,
   AI Search, Blob, Document Intelligence, crawled sites), exceptions, and custom events such as chat_turn.
   Rule: telemetry NEVER contains message text, document contents, names, emails or patient codes.
@@ -26,38 +28,77 @@ EXCLUDED_DEPENDENCY_URLS = "atlas.microsoft.com"
 
 
 # ---------------- Langfuse ----------------
-def _handler():
+REDACTED = "[redacted]"
+
+
+def redact(*, data: Any, **_: Any) -> Any:
+    """Langfuse mask: every piece of text becomes "[redacted]"; structure, numbers and booleans stay."""
+    if isinstance(data, str):
+        return REDACTED if data else data
+    if isinstance(data, dict):
+        return {k: redact(data=v) for k, v in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [redact(data=v) for v in data]
+    if isinstance(data, (int, float, bool)) or data is None:
+        return data
+    return REDACTED
+
+
+_langfuse_client = None
+
+
+def _langfuse():
+    """The Langfuse client (v3+), created once with the mask in place, or None when off or not installed."""
+    global _langfuse_client
     s = get_settings()
     if not s.langfuse_enabled:
         return None
-    os.environ.setdefault("LANGFUSE_PUBLIC_KEY", s.langfuse_public_key)
-    os.environ.setdefault("LANGFUSE_SECRET_KEY", s.langfuse_secret_key)
-    os.environ.setdefault("LANGFUSE_HOST", s.langfuse_host)
-    try:  # Langfuse v3
-        from langfuse.langchain import CallbackHandler
-    except ImportError:  # Langfuse v2
+    if _langfuse_client is None:
         try:
-            from langfuse.callback import CallbackHandler
+            from langfuse import Langfuse
         except ImportError:
             log.warning("langfuse not installed; tracing disabled")
             return None
-    return CallbackHandler()
+        _langfuse_client = Langfuse(public_key=s.langfuse_public_key, secret_key=s.langfuse_secret_key,
+                                    host=s.langfuse_host, mask=None if s.langfuse_capture_content else redact)
+    return _langfuse_client
 
 
 def run_config(*, session_id: str, user_id: str, tags: list[str], run_name: str) -> dict:
     """LangChain/LangGraph RunnableConfig with Langfuse metadata attached.
 
-    `user_id` should be the pseudonymous patient code, never a name or email.
+    `user_id` should be the pseudonymous patient code, never a name or email. Each call gets its own trace id,
+    so a score (see `score_trace`) can be attached to that one trace.
     """
     cfg: dict = {
         "run_name": run_name,
         "metadata": {"langfuse_session_id": session_id, "langfuse_user_id": user_id, "langfuse_tags": tags},
         "tags": tags,
     }
-    handler = _handler()
-    if handler is not None:
-        cfg["callbacks"] = [handler]
+    client = _langfuse()
+    if client is not None:
+        try:
+            from langfuse.langchain import CallbackHandler
+
+            trace_id = client.create_trace_id()
+            cfg["callbacks"] = [CallbackHandler(public_key=get_settings().langfuse_public_key,
+                                                trace_context={"trace_id": trace_id})]
+            cfg["metadata"]["langfuse_trace_id"] = trace_id
+        except Exception as exc:  # tracing must never stop a chat
+            log.warning("Langfuse tracing disabled: %s", exc)
     return cfg
+
+
+def score_trace(cfg: dict, name: str, value: float, comment: str = "") -> None:
+    """Attach a numeric score to the trace of `cfg` (from run_config). No-op when tracing is off."""
+    trace_id = (cfg.get("metadata") or {}).get("langfuse_trace_id")
+    client = _langfuse()
+    if not trace_id or client is None:
+        return
+    try:
+        client.create_score(name=name, value=value, trace_id=trace_id, data_type="NUMERIC", comment=comment or None)
+    except Exception as exc:
+        log.warning("Langfuse score failed: %s", exc)
 
 
 # ---------------- Application Insights ----------------
@@ -114,6 +155,9 @@ def shutdown_telemetry() -> None:
     shutting down and fails with "can't create new thread at interpreter shutdown". Scripts call this last.
     """
     global _telemetry_on
+    if _langfuse_client is not None:
+        with contextlib.suppress(Exception):
+            _langfuse_client.flush()
     if not _telemetry_on:
         return
     try:

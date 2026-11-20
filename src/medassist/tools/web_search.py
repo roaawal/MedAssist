@@ -23,8 +23,7 @@ def web_search(query: str, max_results: int = 4) -> list[Source]:
         from tavily import TavilyClient
 
         res = TavilyClient(api_key=s.tavily_api_key).search(
-            query=query, max_results=max_results, include_domains=TRUSTED_DOMAINS, search_depth="advanced"
-        )
+            query=query, max_results=max_results, include_domains=TRUSTED_DOMAINS, search_depth="basic" )
     except Exception as exc:
         log.warning("Web search failed: %s", exc)
         return []

@@ -15,15 +15,21 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | RA Specialist Chat: RA knowledge base, labs-aware, guideline-first, patient-reported joint symptom map | ✅ | `graphs/chat.py` (`mode="ra"`), `ui.py` |
 | Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
 | Emergency escalation (rule-based, EN/AR/Egyptian, checked before any LLM call) | ✅ | `safety.py` |
-| Patient document uploads (from either chat, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
-| Text extraction and LLM lab-value extraction | ✅ stage 1 | `documents/processing.py` |
-| OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ stage 2 | `documents/docintel.py` |
-| Medical image analysis | ⏳ stage 3 | images are stored and shown to doctors only |
+| Patient document uploads (RA chat only, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
+| Automatic type detection: lab report, written radiology report, scan image, other | ✅ | `documents/processing.py` |
+| Lab values matched to standard tests, checked and confirmed by the patient, kept as a time series | ✅ | `labs.py`, `pages/4_My_Results.py` |
+| Radiology report findings (erosions, synovitis, joint-space narrowing…) explained in plain words | ✅ | `documents/processing.py` |
+| DICOM uploads: personal tags removed before storage | ✅ | `documents/processing.py` |
+| RA evidence summary for the patient (toward / against / missing, never a verdict) | ✅ | `evidence.py` |
+| ACR/EULAR 2010 score, computed by code, in the doctor report only | ✅ | `evidence.py`, `reports/doctor_prep.py` |
+| OCR + layout with Azure AI Document Intelligence (Tesseract/pypdf fallback) | ✅ | `documents/docintel.py` |
+| Medical image analysis | ⛔ not planned | scan images are stored and shown only (see `docs/PLAN.md` section 5) |
 | Medical glossary (curated bilingual), used inside chat answers to explain terms | ✅ | `tools/glossary.py`, `data/glossary.json` |
 | Nearby hospitals (Azure Maps geocoding + POI search) | ✅ | `tools/hospitals.py`, `pages/7_Hospitals.py` |
 | Doctor-visit preparation report | ✅ | `reports/doctor_prep.py` |
 | Doctor portal | ❌ removed from the UI | access rules remain in `auth.can_access_patient` |
-| Langfuse tracing (session = conversation, user = patient code) | ✅ | `observability.py` |
+| Claim check: every cited sentence checked against its source; doubtful ones shown under the answer | ✅ | `verify.py` |
+| Langfuse tracing (one trace per turn, `claims_supported` score; prompts and answers redacted unless `LANGFUSE_CAPTURE_CONTENT=true`) | ✅ | `observability.py` |
 | Azure AI Search: hybrid + semantic ranker, filterable provenance fields | ✅ | `rag/azure_search.py` |
 | Azure Application Insights (no message text or identifiers) | ✅ | `observability.py` |
 | Entra ID / managed identity for all Azure services (keys optional) | ✅ | `azure_auth.py` |
@@ -31,16 +37,24 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 ## Chat graph
 
 ```
-START → screen ─┬─(emergency)→ emergency ──────────────────────────────────┐
-                └─→ load_context → rewrite_query → retrieve → generate ────┴→ persist → END
+START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
+                └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
+                                           ├─(RA, General chat)→ handoff ───────┤
+                                           ├─(RA possible, General)→ generate → verify ──┤
+                                           └─→ retrieve → generate → verify ─────────────┴→ persist → END
 ```
 
-- **screen**: detects the language/dialect and runs the emergency regex screen, with no network calls.
-- **load_context**: loads the profile, history, long-term memories, recent messages and extracted documents.
-- **rewrite_query**: turns the question into a standalone English query, so Arabic questions can search English sources.
+- **screen**: detects the language/dialect and matches fixed emergency phrases, with no network calls.
+- **load_context**: loads the profile, history, long-term memories, recent messages and the RA cues saved earlier in the conversation. Uploaded documents are loaded in the RA chat only.
+- **triage**: one model call returning the route (`emergency`, `ra`, `ra_possible`, `see_doctor`, `self_care`), the RA cues seen so far and a standalone English search query. If the model gives no usable answer, fixed RA phrases decide.
+- **emergency**: reached from a fixed phrase or from triage; shows the emergency message and the nearest-hospital link.
+- **handoff** (General chat): when the patient's own symptoms may be RA, or they say they have RA, the General chat stops explaining and offers a button that opens an RA conversation starting with a summary of what they said. General questions about RA, its tests or medicines are still answered in the General chat.
+- **verify**: checks each sentence that cites a source ([1], [2, 3]) against that source's text, in one extra model call. If some are doubtful, the answer is corrected once and checked again (kept only if it is better). Sentences still doubtful are listed under the answer; the counts are saved with the message, sent as the `claims_supported` Langfuse score, and tracked in `chat_turn`. A failed check never blocks the answer. Off with `CLAIM_CHECK_ENABLED=false`.
 - **retrieve**: searches the knowledge base. General chat also searches trusted websites; RA chat only does when its knowledge base returns little.
-- **generate**: applies the safety prompt, mode prompt, language instruction and cited context. It adds an RA-specialist hint when the message shows RA cues.
+- **generate**: applies the safety prompt, mode prompt, language instruction and cited context. For `ra_possible` it asks screening questions only; for `see_doctor` it advises booking a visit.
 - **persist**: saves both messages with their citations and flags, then extracts long-term memory facts (best-effort).
+
+The roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 
@@ -213,7 +227,9 @@ Two sections of the same page are never merged. If the embeddings call fails, th
 `chat_turn` reports how many sources were folded in as `sources_corroborating`.
 
 Privacy rule: telemetry never contains message text, document contents, names, emails or patient codes. Blob names are random IDs, and
-the hospital-search calls (which carry the place a patient typed) are excluded from dependency tracking. LLM content is only in Langfuse.
+the hospital-search calls (which carry the place a patient typed) are excluded from dependency tracking. LLM content can only reach
+Langfuse, and only when `LANGFUSE_CAPTURE_CONTENT=true`; otherwise every prompt and answer is replaced by `[redacted]` before it is sent.
+`chat_turn` also reports `claims_total` and `claims_supported`.
 
 Example query (Logs):
 ```kusto

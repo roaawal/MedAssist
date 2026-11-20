@@ -40,3 +40,55 @@ def test_ra_signal():
     assert ra_signal_score("I have morning stiffness and swollen knuckles on both hands") >= 2
     assert ra_signal_score("عندي تيبس الصبح وتورم في صوابعي") >= 2
     assert ra_signal_score("I sprained my ankle") == 0
+
+
+@pytest.mark.parametrize(
+    "text,category",
+    [
+        ("my chest feels tight and my left arm is numb", "cardiac"),
+        ("صدري تقيل ومش عارف اخد نفسي", "breathing"),
+        ("high fever for 3 days and a stiff neck", "severe_infection"),
+        ("suddenly I can't move my arm", "stroke"),
+    ],
+)
+def test_emergency_paraphrases_detected(text, category):
+    assert category in screen_emergency(text).categories
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I can't move my hand in the morning until it loosens up",   # RA morning stiffness, not a stroke
+        "مش قادر احرك ايدي الصبح من التيبس",
+        "my neck is stiff after sleeping badly",
+        "I get short of breath climbing stairs sometimes",
+        "I have a cold and a mild fever",
+    ],
+)
+def test_everyday_wording_is_not_an_emergency(text):
+    assert not screen_emergency(text).is_emergency
+
+
+def test_symptom_score_ignores_disease_test_and_drug_names():
+    from medassist.safety import ra_symptom_score
+
+    assert ra_symptom_score("what is methotrexate?") == 0
+    assert ra_symptom_score("what is rheumatoid factor and anti-CCP?") == 0
+    assert ra_symptom_score("my knee is swollen after football") == 0
+    assert ra_symptom_score("my fingers are stiff in the morning and swollen") >= 2
+    assert ra_symptom_score("عندي تيبس الصبح وتورم في صوابعي") >= 2
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("I do not have chest pain, just a tickly cough", False),
+        ("no chest pain but a cough", False),
+        ("مفيش ألم في الصدر بس كحة", False),
+        ("I'm not sure but I have chest pain", True),     # negation not right before the symptom
+        ("I have chest pain, not a cold", True),
+        ("مش قادر اتنفس", True),                          # "مش" is part of the phrase, not a negation of it
+    ],
+)
+def test_negated_emergency_phrases(text, expected):
+    assert screen_emergency(text).is_emergency is expected

@@ -11,14 +11,25 @@ from dataclasses import dataclass, field
 EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "cardiac": [
         r"chest (pain|tightness|pressure)", r"heart attack", r"pain (spreading|radiating) to (my )?(left )?arm",
+        r"chest (feels|is|feeling) (very |so |really )?(tight|heavy|crushed)", r"(tight|heav)(ness|y)? in (my )?chest",
+        r"(pressure|squeezing|crushing) (in|on) (my )?chest", r"chest .{0,40}(left )?arm (is |feels |going )?(numb|tingling|heavy)",
         r"ألم (في|ف) (ال)?صدر", r"وجع (في|ف) صدري", r"صدري (واجعني|بيوجعني|مقبوض)", r"(ذبحة|أزمة) قلبية",
+        r"(تقل|ضغط|كتمة|كرشة) (في|ف|على) صدري", r"صدري (تقيل|مكتوم|بيضغط)",
     ],
     "breathing": [
         r"can'?t breathe", r"cannot breathe", r"struggling to breathe", r"choking", r"lips (are )?(turning )?blue",
+        r"(severe|sudden|extreme) (shortness of breath|breathlessness)", r"gasping for (air|breath)",
+        r"(hard|difficult) to breathe", r"(نفسي|النفس) (مقطوع|بيتقطع)", r"مش (عارف|عارفة) (ا|أ)(خد|اخد) نفسي",
         r"مش قادر (ا|أ)تنفس", r"مش قادرة (ا|أ)تنفس", r"لا (أستطيع|استطيع) التنفس", r"ضيق (تنفس|نفس) (شديد|جامد)", r"بتخنق",
     ],
     "stroke": [
         r"face (is )?drooping", r"slurred speech", r"sudden (weakness|numbness)", r"one side of (my|the) body",
+        # "sudden" is required: RA patients often say they can't move a hand in the morning, which is not a stroke.
+        r"sudden(ly)? .{0,30}can'?t (move|feel|lift) (my )?(arm|leg|face|hand)",
+        r"can'?t (move|feel|lift) (my )?(arm|leg|face|hand).{0,30}(all of a )?sudden",
+        r"sudden (trouble|difficulty) speaking",
+        r"فجأة.{0,30}مش (قادر|قادرة) (ا|أ)حرك (دراعي|رجلي|ايدي|إيدي)",
+        r"مش (قادر|قادرة) (ا|أ)حرك (دراعي|رجلي|ايدي|إيدي).{0,30}فجأة", r"(نص|نصف) جسمي (منمل|مش حاسس بيه)",
         r"جلطة (في|ف) (ال)?مخ", r"(وشي|وجهي) (مايل|مائل)", r"كلامي (تقيل|ثقيل)", r"شلل (مفاجئ|فجأة)",
     ],
     "self_harm": [
@@ -32,6 +43,11 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "neuro": [
         r"seizure", r"convulsion", r"unconscious", r"passed out", r"fainted", r"worst headache of my life",
         r"تشنجات?", r"(فقد|فقدان) (ال)?وعي", r"(ا|أ)غمى عليه", r"(ا|أ)غمي عليا", r"صداع (رهيب|فظيع) فجأة",
+    ],
+    "severe_infection": [
+        r"stiff neck.{0,60}fever", r"fever.{0,60}stiff neck", r"fever.{0,60}(confus|very drowsy|purple (rash|spots))",
+        r"(سخونية|حرارة|حمى).{0,60}(رقبتي|الرقبة) (متخشبة|ناشفة|متيبسة)",
+        r"(رقبتي|الرقبة) (متخشبة|ناشفة|متيبسة).{0,60}(سخونية|حرارة|حمى)",
     ],
     "anaphylaxis_poison": [
         r"throat (is )?(closing|swelling)", r"anaphyla", r"overdose", r"swallowed (poison|bleach)",
@@ -49,6 +65,19 @@ RA_SIGNAL_PATTERNS = [
 ]
 _RA_COMPILED = [re.compile(p, re.IGNORECASE) for p in RA_SIGNAL_PATTERNS]
 
+# Symptoms only (no disease, test or medicine names), so a knowledge question such as "what is rheumatoid
+# factor?" is never sent to the RA chat by the keyword fallback.
+RA_SYMPTOM_PATTERNS = [
+    r"morning stiffness|stiff (in the|every) morning", r"stiff(ness)? (in|of) (my )?(hands|fingers|wrists)",
+    r"(hands|fingers|wrists) (are|feel) stiff",
+    r"swollen (finger|knuckle|wrist|joint)s?", r"(fingers|knuckles|wrists|joints)\b.{0,40}\bswollen",
+    r"both (hands|wrists|sides)", r"symmetric(al)? joint",
+    r"تيبس (الصبح|صباحي|الصباح)", r"(تورم|ورم) (في )?(المفاصل|صوابعي|أصابعي|رسغي)",
+    r"(صوابعي|أصابعي|مفاصلي|رسغي) (وارمة|وارم|متورمة)", r"مفاصل (ايدي|إيدي|اليدين) (بتوجعني|وارمة)",
+    r"(الايدين|الإيدين|ايديا|إيديا) (الاتنين|الاثنين)",
+]
+_RA_SYMPTOM_COMPILED = [re.compile(p, re.IGNORECASE) for p in RA_SYMPTOM_PATTERNS]
+
 
 @dataclass
 class SafetyResult:
@@ -56,14 +85,34 @@ class SafetyResult:
     categories: list[str] = field(default_factory=list)
 
 
+# A match is ignored only when a negation comes IMMEDIATELY before it ("I do not have chest pain",
+# "مفيش ألم في الصدر"). "I'm not sure but I have chest pain" still counts. Kept narrow on purpose: a fixed-phrase
+# miss is still caught by the routing model, but a fixed-phrase false alarm can't be overridden.
+_NEGATED_BEFORE = re.compile(
+    r"(\b(no|not|never|without|denies|deny|don'?t|doesn'?t|didn'?t|do not|does not|did not)"
+    r"(\s+(any|have|having|had|feel|feeling|get|getting|got|a|an|the|real|actual))*\s+$"
+    r"|(مفيش|معنديش|ماعنديش|ما عنديش|بدون|من غير|لا يوجد|ليس لدي|ليس عندي)(\s+(أي|اي|عندي))*\s+$)",
+    re.IGNORECASE,
+)
+
+
+def _affirmed(pattern: re.Pattern, text: str) -> bool:
+    return any(not _NEGATED_BEFORE.search(text[max(0, m.start() - 40):m.start()]) for m in pattern.finditer(text))
+
+
 def screen_emergency(text: str) -> SafetyResult:
-    cats = [cat for cat, pats in _COMPILED.items() if any(p.search(text) for p in pats)]
+    cats = [cat for cat, pats in _COMPILED.items() if any(_affirmed(p, text) for p in pats)]
     return SafetyResult(is_emergency=bool(cats), categories=cats)
 
 
 def ra_signal_score(text: str) -> int:
     """Number of distinct RA-suggestive cues in the text (used to suggest the RA specialist chat)."""
     return sum(1 for p in _RA_COMPILED if p.search(text))
+
+
+def ra_symptom_score(text: str) -> int:
+    """Number of distinct RA-suggestive symptoms described in the text (disease and drug names don't count)."""
+    return sum(1 for p in _RA_SYMPTOM_COMPILED if p.search(text))
 
 
 def emergency_message(lang: str, categories: list[str]) -> str:
@@ -79,6 +128,11 @@ def emergency_message(lang: str, categories: list[str]) -> str:
                 "\nإنت مش لوحدك، ومشاعرك مهمة. لو بتفكر تأذي نفسك، اتكلم مع حد تثق فيه حالاً "
                 "واتصل بالطوارئ أو بخط الدعم النفسي في بلدك.\n"
             )
+        msg += (
+            "\n**محتاج أسألك سؤالين للتأكد من سلامتك، لكن من فضلك ما تأخرش الاتصال بالإسعاف للإجابة:**\n"
+            "1. هل الأعراض ما زالت موجودة الآن؟ ومتى بدأت؟\n"
+            "2. هل اتصلت بالإسعاف أو يوجد شخص معك يستطيع مساعدتك للوصول للطوارئ؟"
+        )
         return msg
     msg = (
         "⚠️ **This may be a medical emergency.**\n\n"
@@ -92,6 +146,11 @@ def emergency_message(lang: str, categories: list[str]) -> str:
             "please reach out right now to someone you trust and contact emergency services or a crisis line "
             "in your country.\n"
         )
+    msg += (
+        "\n**I need to ask two safety questions, but please do not delay calling emergency services to answer:**\n"
+        "1. Are the symptoms still happening now, and when did they start?\n"
+        "2. Have you called emergency services, and is someone with you who can help?"
+    )
     return msg
 
 
@@ -104,6 +163,16 @@ You are MedAssist, a careful, empathetic medical information assistant. Hard rul
    thoughts, seizures, anaphylaxis, high fever with stiff neck, etc.) tell the user to seek emergency care
    immediately before anything else.
 4. Ground factual claims in the provided CONTEXT sources and cite them inline as [1], [2]...
+   Each citation is checked automatically against the text of that source, so:
+   - put [n] at the end of the sentence it supports, and only on sentences whose content is in source n;
+     uncited sentences in the same paragraph or list before a citation are checked against it too, so do not
+     add background knowledge there (who endorses it, extra examples, what else a doctor might do);
+   - keep a cited sentence to what the source says: no extra details, numbers, schedules or examples from
+     your own knowledge. Put general advice ("discuss this with your rheumatologist") in its own sentence
+     WITHOUT a citation;
+   - never collect the citations in a separate "Sources:" line at the end;
+   - when sources give different numbers, give each number with its own citation; never merge them into a
+     new range.
    When a source notes that other publishers state the same thing, you may say so briefly
    (e.g. "NHS and MedlinePlus agree") — but cite only the bracketed number.
    If the context does not support an answer, say so plainly rather than guessing.

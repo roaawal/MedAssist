@@ -276,9 +276,9 @@ def test_process_stores_fields_and_keeps_them_out_of_telemetry(settings, monkeyp
     monkeypatch.setattr(observability, "track", lambda name, **dims: events.append((name, dims)))
 
     doc = DocRow(kind=DocumentKind.lab_report, filename="r.pdf", content_type="application/pdf", storage_uri="x")
-    processing.process(doc, b"%PDF")
+    processing.process(doc, b"%PDF", auto_detect=False)
     assert doc.extracted_data["fields"][0] == {"key": "Patient Name", "value": "Mona Ali", "confidence": 0.91}
-    assert doc.extracted_data["labs"][0]["test"] == "CRP"
+    assert doc.extracted_data["labs"][0]["test_name"] == "CRP" and doc.extracted_data["labs"][0]["test_code"] == "crp"
     assert "fields" not in doc.extracted_data["extraction"]
     assert seen["fields"] and seen["fields"][1]["key"] == "Collection date"  # lab extraction sees the header
     assert events and events[0][0] == "document_processed"
@@ -383,6 +383,18 @@ def test_azure_blob_save_uses_separate_kb_container(settings, monkeypatch):
     assert storage.save("S012", "y.pdf", b"1", "application/pdf", kb=True).startswith("azureblob://knowledge-sources/")
 
 
+def test_broken_blob_connection_string_gives_a_clear_error_without_the_secret(settings):
+    secret = "only-the-key-was-pasted-abc123=="
+    settings(storage_backend="azure_blob", azure_storage_connection_string=secret)
+    storage._service_client.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="AccountName=") as err:
+            storage._service_client()
+        assert secret not in str(err.value)
+    finally:
+        storage._service_client.cache_clear()
+
+
 # ---------------- Application Insights ----------------
 def test_telemetry_off_without_connection_string(settings):
     settings(applicationinsights_connection_string="")
@@ -419,7 +431,7 @@ def test_chat_turn_telemetry_has_no_text(monkeypatch):
         p = register_patient(db, "tele@x.test", "pw-123456", "T")
         conv = repo.create_conversation(db, p.id, ChatType.ra)
         pid, code, cid = p.id, p.patient_code, conv.id
-    model = FakeListChatModel(responses=["Answer [1]", "[]"])
+    model = FakeListChatModel(responses=['{"route": "self_care", "ra_cues": [], "search_query": "knee pain"}', "Answer [1]", "[]"])
     monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
     monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
     monkeypatch.setattr(chat, "web_search", lambda q: [])
@@ -430,3 +442,26 @@ def test_chat_turn_telemetry_has_no_text(monkeypatch):
     assert name == "chat_turn" and dims["mode"] == "ra" and "latency_ms" in dims
     flat = " ".join(str(v) for v in dims.values())
     assert "Sara" not in flat and code not in flat and "Answer" not in flat
+
+
+def test_ranker_refusal_pauses_it_instead_of_retrying_every_search(events):
+    """A used-up free quota answers 402 every time; after the first, skip the ranker instead of paying two calls."""
+    from azure.core.exceptions import HttpResponseError
+
+    st = make_store(semantic=True)
+    st.index_client.created = object()
+    calls = []
+
+    def search(**kw):
+        calls.append(kw.get("query_type"))
+        if kw.get("query_type") == "semantic":
+            err = HttpResponseError(message="quota")
+            err.status_code = 402
+            raise err
+        return [{"content": "x", "@search.score": 0.03}]
+
+    st.search_client.search = search
+    for _ in range(3):
+        st.similarity_search_with_relevance_scores("q")
+    assert calls == ["semantic", None, None, None]
+    assert len(events) == 1

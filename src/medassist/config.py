@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     azure_openai_endpoint: str = ""
     azure_openai_api_key: str = ""
     azure_openai_api_version: str = "2024-10-21"
-    azure_openai_chat_deployment: str = "gpt-4o"
+    azure_openai_chat_deployment: str = "gpt-5"  # strong model for images and complex clinical tasks
+    azure_openai_fast_deployment: str = "gpt-4.1-mini"  # default for routine chat, routing, verification and memory
     azure_openai_embedding_deployment: str = "text-embedding-3-large"
 
     openai_api_key: str = ""
@@ -74,12 +75,19 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
+    # Off: traces keep timings, token counts, models and scores, but prompts and answers are replaced by
+    # "[redacted]" before they leave the app. Turn on only for test accounts or synthetic eval runs.
+    langfuse_capture_content: bool = False
+
+    # Trust: check every cited sentence against its source with one extra model call per answer
+    claim_check_enabled: bool = True
+    claim_revise_enabled: bool = False  # keep one-pass claim verification; avoid a second check/rewrite cycle
 
     # Chat behaviour
     session_history_turns: int = 12
     long_term_memory_items: int = 15
     retrieval_k: int = 5
-    retrieval_dedup: bool = True              # fold the same fact from different sites into one cited chunk
+    retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
     retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
 
     # Knowledge-base ingestion

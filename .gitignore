@@ -9,3 +9,17 @@ __pycache__/
 
 # Manually downloaded publisher PDFs (copyrighted; keep out of version control)
 data/sources/files/
+
+# Evaluation run outputs (may quote patient-style test messages and model answers)
+data/eval/results/
+
+# Phase 5 generated training data (contains knowledge-base text; regenerate with scripts/ft_generate.py)
+data/finetuning/train_questions.jsonl
+data/finetuning/embedding_pairs.jsonl
+data/finetuning/query_pairs.jsonl
+data/finetuning/*.bak.jsonl
+
+# Trained models (large; copy them where needed, do not commit)
+models/
+data/finetuning/routing_messages.jsonl
+data/finetuning/routing_labels.jsonl

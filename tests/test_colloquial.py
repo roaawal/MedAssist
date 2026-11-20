@@ -50,31 +50,39 @@ def _state(question, language="ar-eg"):
     return {"question": question, "language": language, "history": []}
 
 
-def test_rewrite_prompt_gets_hints_and_answer_sees_them(monkeypatch):
+def test_triage_prompt_gets_hints_and_answer_sees_them(monkeypatch):
     seen = {}
 
     class Model:
         def invoke(self, msgs, config=None):
             seen["system"] = msgs[0].content
-            return type("R", (), {"content": "knee osteoarthritis treatment"})()
+            return type("R", (), {"content": '{"route": "self_care", "ra_cues": [], '
+                                             '"search_query": "knee osteoarthritis treatment", "summary": ""}'})()
 
     monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: Model())
-    out = chat.rewrite_query(_state("الخشونة في ركبتي بتتعالج إزاي؟"), config={})
-    assert out["search_query"] == "knee osteoarthritis treatment"
+    out = chat.triage(_state("الخشونة في ركبتي بتتعالج إزاي؟"), config={})
+    assert out["search_query"] == "knee osteoarthritis treatment" and out["route"] == "self_care"
     assert "osteoarthritis" in seen["system"] and "NOT rheumatoid arthritis" in seen["system"]
     assert "osteoarthritis" in out["term_hints"]
 
 
-def test_rewrite_failure_still_searches_with_english_terms(monkeypatch):
+def test_triage_failure_still_searches_with_english_terms(monkeypatch):
     class Broken:
         def invoke(self, *a, **k):
             raise RuntimeError("model down")
 
     monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: Broken())
-    out = chat.rewrite_query(_state("الخشونة بتتعالج إزاي؟"), config={})
+    out = chat.triage(_state("الخشونة بتتعالج إزاي؟"), config={})
     assert "osteoarthritis" in out["search_query"]
+    assert out["route"] == "self_care"  # no model and no RA phrases: treated as a small illness
 
 
-def test_english_first_turn_skips_rewrite(monkeypatch):
-    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: (_ for _ in ()).throw(AssertionError))
-    assert chat.rewrite_query(_state("What is RF?", "en"), config={}) == {"search_query": "What is RF?", "term_hints": ""}
+def test_triage_ignores_unknown_routes_and_cue_labels(monkeypatch):
+    class Model:
+        def invoke(self, msgs, config=None):
+            return type("R", (), {"content": '{"route": "diagnose_ra", "ra_cues": ["small_joint_pain", "made_up"], '
+                                             '"search_query": "x"}'})()
+
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: Model())
+    out = chat.triage(_state("my finger joints hurt", "en"), config={})
+    assert out["route"] == "self_care" and out["ra_cues"] == ["small_joint_pain"]
