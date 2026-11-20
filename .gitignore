@@ -32,4 +32,8 @@ kaggle_upload/
 data/finetuning/kb_labels.jsonl
 data/finetuning/model_b_train.jsonl
 data/finetuning/model_b_dev.jsonl
+data/finetuning/model_b_short_train.jsonl
+data/finetuning/model_b_short_dev.jsonl
+kaggle_model_b_short/
 kaggle_model_b/
+kaggle_model_b*.zip
