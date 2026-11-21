@@ -66,6 +66,9 @@ def build_files(args) -> None:
     print("Train by source:   " + ", ".join(f"{k} {v}" for k, v in c["train_by_kind"].most_common()))
     print("Train by route:    " + ", ".join(f"{k} {v}" for k, v in c["train_routes"].most_common()))
     print("Train by language: " + ", ".join(f"{k} {v}" for k, v in sorted(c["train_langs"].items())))
+    if sum(c["relabelled"].values()):
+        print("ra_possible -> ra (the teacher's own cues show the full RA pattern): "
+              + ", ".join(f"{k} {v}" for k, v in c["relabelled"].items()))
     if c["left_out"]:
         print("Left out:")
         for why, n in c["left_out"].most_common():

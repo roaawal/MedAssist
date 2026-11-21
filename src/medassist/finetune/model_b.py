@@ -107,13 +107,38 @@ def is_dev_message(item_id: str) -> bool:
     return int(hashlib.sha256(item_id.encode("utf-8")).hexdigest()[:8], 16) % 100 < DEV_SHARE
 
 
+def shows_full_ra_pattern(cues: list[str]) -> bool:
+    """Mariam's rule for "ra" after screening, read from the cues the teacher itself listed: morning stiffness of
+    30 min+ PLUS small-joint swelling PLUS symmetry, several joints or 6 weeks; or a positive RF/anti-CCP with
+    small-joint symptoms."""
+    c = set(cues)
+    stiff_and_swollen = {"morning_stiffness_30min", "small_joint_swelling"} <= c
+    if stiff_and_swollen and c & {"symmetric_joints", "multiple_joints", "duration_6_weeks"}:
+        return True
+    return "positive_rf_or_anti_ccp" in c and bool(c & {"small_joint_swelling", "small_joint_pain"})
+
+
+def consistent_label(label: dict) -> tuple[dict, bool]:
+    """The teacher labelled about half of its own full-pattern cases "ra_possible" and half "ra". Training data only
+    (the app has no such rule): "ra_possible" with the full pattern in its own cues becomes "ra"."""
+    if label["route"] == "ra_possible" and shows_full_ra_pattern(label.get("ra_cues") or []):
+        return {**label, "route": "ra"}, True
+    return label, False
+
+
 def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
           repeat_routing: int = 1) -> tuple[list[dict], list[dict], dict]:
     """(train examples, dev examples, counts). Each example also records where it came from.
     repeat_routing: each patient message appears this many times in TRAIN (not dev), so the 1,970 patient messages
     are not outweighed by the 6,700 knowledge-base questions."""
     sha = prompt_sha()
-    train, dev, left_out = [], [], Counter()
+    train, dev, left_out, relabelled = [], [], Counter(), Counter()
+
+    def label_of(r: dict, kind: str) -> dict:
+        label, changed = consistent_label(r["label"])
+        relabelled[kind] += changed
+        return label
+
     for r in routing_rows:
         if r.get("prompt_sha") != sha:
             left_out["routing: older prompt"] += 1
@@ -122,8 +147,9 @@ def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
         elif not _never_trained_as_non_emergency(r["text"], r["label"]["route"]):
             left_out["routing: fixed emergency phrase, not labelled emergency"] += 1
         else:
-            ex = {**to_example(r["text"], r["history"], r["label"], short), "kind": "routing", "lang": r["lang"],
-                  "route": r["label"]["route"]}
+            label = label_of(r, "routing")
+            ex = {**to_example(r["text"], r["history"], label, short), "kind": "routing", "lang": r["lang"],
+                  "route": label["route"]}
             if is_dev_message(r["item_id"]):
                 dev.append(ex)
             else:
@@ -136,10 +162,11 @@ def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
         elif not _never_trained_as_non_emergency(r["text"], r["label"]["route"]):
             left_out["knowledge base: fixed emergency phrase, not labelled emergency"] += 1
         else:
-            ex = {**to_example(r["text"], [], r["label"], short), "kind": "kb", "lang": r["lang"],
-                  "route": r["label"]["route"]}
+            label = label_of(r, "kb")
+            ex = {**to_example(r["text"], [], label, short), "kind": "kb", "lang": r["lang"],
+                  "route": label["route"]}
             (dev if r["split"] == "dev" else train).append(ex)
-    counts = {"train": len(train), "dev": len(dev), "left_out": left_out,
+    counts = {"train": len(train), "dev": len(dev), "left_out": left_out, "relabelled": relabelled,
               "train_by_kind": Counter(e["kind"] for e in train), "train_routes": Counter(e["route"] for e in train),
               "train_langs": Counter(e["lang"] for e in train)}
     return train, dev, counts

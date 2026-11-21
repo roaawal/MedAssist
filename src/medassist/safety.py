@@ -155,6 +155,11 @@ def emergency_message(lang: str, categories: list[str]) -> str:
                 "\nإنت مش لوحدك، ومشاعرك مهمة. لو بتفكر تأذي نفسك، اتكلم مع حد تثق فيه حالاً "
                 "واتصل بالطوارئ أو بخط الدعم النفسي في بلدك.\n"
             )
+        msg += (
+            "\n**محتاج أسألك سؤالين للتأكد من سلامتك، لكن من فضلك ما تأخرش الاتصال بالإسعاف للإجابة:**\n"
+            "1. هل الأعراض ما زالت موجودة الآن؟ ومتى بدأت؟\n"
+            "2. هل اتصلت بالإسعاف أو يوجد شخص معك يستطيع مساعدتك للوصول للطوارئ؟"
+        )
         return msg
     msg = (
         "⚠️ **This may be a medical emergency.**\n\n"
@@ -168,6 +173,11 @@ def emergency_message(lang: str, categories: list[str]) -> str:
             "please reach out right now to someone you trust and contact emergency services or a crisis line "
             "in your country.\n"
         )
+    msg += (
+        "\n**I need to ask two safety questions, but please do not delay calling emergency services to answer:**\n"
+        "1. Are the symptoms still happening now, and when did they start?\n"
+        "2. Have you called emergency services, and is someone with you who can help?"
+    )
     return msg
 
 

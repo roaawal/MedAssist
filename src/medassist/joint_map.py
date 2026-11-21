@@ -48,8 +48,6 @@ def body_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
     offset = ((image.width - body.width) // 2, 30)
     image.paste(body, offset)
     draw = ImageDraw.Draw(image)
-    draw.text((12, 8), "Your right" if lang == "en" else "يمينك", fill=_INK)
-    draw.text((292, 8), "Your left" if lang == "en" else "يسارك", fill=_INK)
 
     # Coordinates follow the supplied front-view outline; screen-left is the patient's right.
     source_sites = {
@@ -71,15 +69,9 @@ def hand_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
     scale = hand_w / source.width
     hand_h = round(source.height * scale)
     image = Image.new("RGB", (420, hand_h + 72), "white")
-    draw = ImageDraw.Draw(image)
     points: dict[str, tuple[int, int]] = {}
     right = source.resize((hand_w, hand_h), Image.Resampling.LANCZOS)
     placements = [("right", 10, right), ("left", 216, ImageOps.mirror(right))]
-    if lang == "ar":
-        labels = {"right": "اليد اليمنى", "left": "اليد اليسرى"}
-    else:
-        labels = {"right": "Right hand", "left": "Left hand"}
-
     # MCP 1 is the thumb; digits 2–5 run from index finger to little finger.
     sites = {
         "mcp_1": (205, 590), "thumb_ip": (150, 445),
@@ -90,7 +82,6 @@ def hand_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
     }
     for side, x, hand in placements:
         y = 44
-        draw.text((x + 58, 10), labels[side], fill=_INK)
         image.paste(hand, (x, y))
         hand_draw = ImageDraw.Draw(image)
         for key, source_point in sites.items():
@@ -103,7 +94,6 @@ def hand_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
             if side == "left":
                 point = (x + hand_w - (point[0] - x), point[1])
             _marker(hand_draw, point, site, marks, points, radius=11)
-    draw.text((127, image.height - 20), "MCP  ·  PIP  ·  Thumb IP" if lang == "en" else "MCP  ·  PIP  ·  الإبهام", fill=_INK)
     return image, points
 
 
@@ -123,8 +113,6 @@ def foot_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
     for side, foot in resized_feet.items():
         image.alpha_composite(foot, offsets[side])
     draw = ImageDraw.Draw(image)
-    draw.text((35, 10), "Your right" if lang == "en" else "يمينك", fill=_INK)
-    draw.text((244, 10), "Your left" if lang == "en" else "يسارك", fill=_INK)
 
     # Each transparent asset is shown separately; digits run from the great toe outward.
     # Coordinates are in the cropped generated-asset pixel space.
@@ -138,6 +126,22 @@ def foot_map(marks: dict[str, list[str]], lang: str = "en") -> tuple[Image.Image
             point = _scale_point(source_point, scale, offsets[side])
             _marker(draw, point, f"foot_{side}_mtp_{digit}", marks, points, radius=11)
     return image, points
+
+
+# Labels are shown as page text around each picture (map_labels), not drawn into it: Pillow's built-in font has no
+# Arabic letters and this Pillow has no Arabic text shaping, so drawn Arabic came out as empty boxes.
+_LABELS = {
+    "body": {"en": ("Your right", "Your left", ""), "ar": ("يمينك", "يسارك", "")},
+    "hands": {"en": ("Right hand", "Left hand", "MCP · PIP · Thumb IP"),
+              "ar": ("اليد اليمنى", "اليد اليسرى", "MCP · PIP · مفصل الإبهام")},
+    "feet": {"en": ("Your right", "Your left", "MTP (toe joints)"), "ar": ("يمينك", "يسارك", "MTP (مفاصل أصابع القدم)")},
+}
+
+
+def map_labels(region: str, lang: str = "en") -> tuple[str, str, str]:
+    """(label over the left of the picture, over the right, under it) for body | hands | feet.
+    Screen-left is the patient's right in every picture."""
+    return _LABELS[region]["ar" if lang.startswith("ar") else "en"]
 
 
 def joint_label(site: str, lang: str = "en") -> str:
@@ -154,8 +158,12 @@ def joint_label(site: str, lang: str = "en") -> str:
         group = parts[2]
         digit = parts[3] if len(parts) > 3 else ""
         name = f"{side_label} hand {group.upper()} {digit}".strip()
-        ar_group = {"mcp": "مفصل قاعدة الإصبع", "pip": "مفصل الإصبع الأوسط", "thumb": "الإبهام"}.get(group, group)
-        return name if lang == "en" else f"{ar_group} في اليد {side_label}"
+        if group == "thumb":
+            ar_name = "المفصل الطرفي للإبهام"
+        else:
+            ar_group = {"mcp": "مفصل قاعدة الإصبع", "pip": "مفصل الإصبع الأوسط"}.get(group, group)
+            ar_name = f"{ar_group} {digit}"  # the digit tells the fingers apart (1 = thumb … 5 = little finger)
+        return name if lang == "en" else f"{ar_name} في اليد {side_label}"
     if parts[0] == "foot":
         digit = parts[-1]
         toe = " (big toe)" if digit == "1" else ""

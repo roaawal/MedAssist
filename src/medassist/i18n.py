@@ -107,9 +107,10 @@ UI: dict[str, dict[str, str]] = {
     "joint_map_mark_as": {"en": "Mark joints as", "ar": "حدّد المفصل على أنه"},
     "joint_tender": {"en": "Tender / painful", "ar": "مؤلم عند اللمس / مؤلم"},
     "joint_swollen": {"en": "Swollen", "ar": "متورم"},
+    "joint_both": {"en": "Both", "ar": "الاثنين معًا"},
     "joint_map_legend": {
-        "en": "Blue = tender, orange = swollen, purple = both. Select each finding separately to mark both.",
-        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = كلاهما. اختر كل عرض على حدة لتحديد الاثنين.",
+        "en": "Blue = tender, orange = swollen, purple = both. Choose \"Both\" to mark a joint that is painful and swollen.",
+        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = الاثنين معًا. اختر \"الاثنين معًا\" لتحديد مفصل مؤلم ومتورم.",
     },
     "joint_map_clear": {"en": "Clear joint marks", "ar": "مسح تحديد المفاصل"},
     "joint_map_empty": {"en": "No joints marked yet.", "ar": "لم يتم تحديد أي مفصل بعد."},

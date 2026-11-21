@@ -115,7 +115,7 @@ def test_one_cue_asks_screening_questions_then_cues_add_up(monkeypatch, patient)
     first = chat.run_chat("general", pid, code, cid, "my finger joints hurt")
     assert first["answer"] == "Which joints, and for how long?"
     assert first["flags"]["route"] == "ra_possible" and first["flags"]["ra_cues"] == ["small_joint_pain"]
-    assert "Do NOT explain rheumatoid arthritis" in seen[1]  # the answer prompt carried the screening instruction
+    assert "Do NOT diagnose RA" in seen[1]  # the answer prompt carried the screening instruction
 
     second = chat.run_chat("general", pid, code, cid, "both hands, for 8 weeks")
     assert "CUES ALREADY NOTED: small_joint_pain" in seen[3]  # the earlier cue was given back to triage
@@ -294,3 +294,60 @@ def test_cues_alone_do_not_force_the_ra_chat(monkeypatch):
                            "prior_cues": []}, config={})
     # Mariam's rule: the model decides; a count of cues never promotes "ra_possible" to "ra"
     assert out["route"] == "ra_possible" and out["route_decided_by"] == "model"
+
+
+def test_term_meanings_go_to_flags_not_into_the_saved_answer(monkeypatch, patient):
+    from medassist.glossary_markup import TERMS_MARKER
+
+    pid, code, cid = patient
+    raw = ("Dry eyes can come with Sjögren syndrome [1].\n" + TERMS_MARKER +
+           ' [{"term": "Sjögren syndrome", "meaning": "An immune condition that dries the eyes and mouth."}]')
+    seen = []
+    model = FakeListChatModel(responses=[_triage("self_care", query="dry eyes"), raw, "[]"])
+    real_invoke = model.invoke
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    monkeypatch.setattr(type(model), "invoke", lambda self, msgs, **k: seen.append(msgs) or real_invoke(msgs, **k))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="Dry eye", snippet="...")])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+
+    out = chat.run_chat("general", pid, code, cid, "Why are my eyes dry?")
+    assert out["answer"] == "Dry eyes can come with Sjögren syndrome [1]."
+    assert out["flags"]["terms"][0]["term"] == "Sjögren syndrome"
+    assert TERMS_MARKER in seen[1][0].content  # the answer prompt asks for the meanings
+    with session_scope() as db:
+        saved = repo.recent_messages(db, cid, 10)[-1]
+        assert TERMS_MARKER not in saved.content and saved.flags["terms"]
+
+
+def test_switch_off_leaves_the_term_request_out_of_the_prompt(monkeypatch, patient):
+    from medassist.glossary_markup import TERMS_MARKER
+
+    pid, code, cid = patient
+    monkeypatch.setattr(chat.get_settings(), "term_explain_enabled", False)
+    seen = []
+    model = FakeListChatModel(responses=[_triage("self_care", query="dry eyes"), "Blink often.", "[]"])
+    real_invoke = model.invoke
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    monkeypatch.setattr(type(model), "invoke", lambda self, msgs, **k: seen.append(msgs) or real_invoke(msgs, **k))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="Dry eye", snippet="...")])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+
+    out = chat.run_chat("general", pid, code, cid, "Why are my eyes dry?")
+    assert out["answer"] == "Blink often." and "terms" not in out["flags"]
+    assert TERMS_MARKER not in seen[1][0].content
+
+
+def test_user_message_keeps_what_the_patient_typed_and_attached(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("self_care", query="rash"), "It may be eczema.", "[]"]))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [Source(title="Rash", snippet="...")])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+    flags = {"display_text": "What is this rash?", "attachments": [{"name": "arm.png", "image": True}]}
+
+    out = chat.run_chat("general", pid, code, cid,
+                        "What is this rash?\n\n[Patient attached 1 image(s) for visual review: arm.png.]",
+                        user_flags=flags)
+    with session_scope() as db:
+        saved = [m for m in repo.recent_messages(db, cid, 10) if m.role == "user"][-1]
+        assert out["user_message_id"] == saved.id
+        assert saved.flags == flags and "[Patient attached" in saved.content  # the model's history keeps the note

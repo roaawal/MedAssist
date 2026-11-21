@@ -86,6 +86,22 @@ def test_the_test_set_file_and_reply_parsing():
     assert model_b.model_b_route('{"route": "maybe"}') == "" and model_b.model_b_route("no json") == ""
 
 
+def test_full_ra_pattern_in_the_teachers_own_cues_becomes_ra():
+    full = ["morning_stiffness_30min", "small_joint_swelling", "symmetric_joints"]
+    part = ["morning_stiffness_30min", "small_joint_pain", "symmetric_joints"]  # no swelling: keep screening
+    rows = [_routing_row("ra_symptoms:000", route="ra_possible", text="stiff swollen hands"),
+            _routing_row("ra_symptoms:001", route="ra_possible", text="stiff hands"),
+            _routing_row("own_results:000", route="ra_possible", text="RF positive, sore knuckles")]
+    rows[0]["label"]["ra_cues"], rows[1]["label"]["ra_cues"] = full, part
+    rows[2]["label"]["ra_cues"] = ["positive_rf_or_anti_ccp", "small_joint_pain"]
+    train, dev, c = model_b.build(rows, [])
+    learned = {e["messages"][-2]["content"]: json.loads(e["messages"][-1]["content"])["route"] for e in train + dev}
+    assert learned == {"stiff swollen hands": "ra", "stiff hands": "ra_possible", "RF positive, sore knuckles": "ra"}
+    assert c["relabelled"]["routing"] == 2
+    emergency = {"route": "emergency", "ra_cues": full, "search_query": "q", "summary": ""}
+    assert model_b.consistent_label(emergency) == (emergency, False)  # only ra_possible is ever changed
+
+
 def test_patient_messages_can_be_repeated_in_train_only():
     rows = [_routing_row(f"minor:{i:03d}") for i in range(40)]
     train1, dev1, _ = model_b.build(rows, [])

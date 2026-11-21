@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     azure_openai_endpoint: str = ""
     azure_openai_api_key: str = ""
     azure_openai_api_version: str = "2024-10-21"
-    azure_openai_chat_deployment: str = "gpt-4o"
+    azure_openai_chat_deployment: str = "gpt-5"  # strong model for images and complex clinical tasks
+    azure_openai_fast_deployment: str = "gpt-4.1-mini"  # default for routine chat, routing, verification and memory
     azure_openai_embedding_deployment: str = "text-embedding-3-large"
 
     openai_api_key: str = ""
@@ -80,14 +81,25 @@ class Settings(BaseSettings):
 
     # Trust: check every cited sentence against its source with one extra model call per answer
     claim_check_enabled: bool = True
-    claim_revise_enabled: bool = True   # if some are doubtful, correct them once and check again (2 more calls)
+    claim_revise_enabled: bool = False  # keep one-pass claim verification; avoid a second check/rewrite cycle
 
     # Chat behaviour
     session_history_turns: int = 12
     long_term_memory_items: int = 15
     retrieval_k: int = 5
-    retrieval_dedup: bool = True              # fold the same fact from different sites into one cited chunk
+    retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
     retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
+
+    # Per-patient answer cache: the same patient asking the same (or a very similar) question again gets the earlier
+    # answer without a new search and generation. Safety checks and routing still run on every message.
+    answer_cache_enabled: bool = True
+    answer_cache_threshold: float = 0.93      # embedding cosine between the two search queries
+    answer_cache_ttl_days: int = 7
+    answer_cache_max_per_patient: int = 200
+
+    # The answer model also lists the medical terms it used with a short meaning, shown on hover in the chat
+    # (glossary_markup.py). Off: only terms in data/glossary.json are explained.
+    term_explain_enabled: bool = True
 
     # Knowledge-base ingestion
     kb_auto_approve_public_domain: bool = True   # 'ingest' sources go live without manual review
