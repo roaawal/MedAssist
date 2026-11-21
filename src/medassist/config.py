@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     # Chat behaviour
     session_history_turns: int = 12
     long_term_memory_items: int = 15
+    # The memory model call runs after the answer is shown, so the patient does not wait for it. Off: it runs
+    # before the answer appears (tests turn it off so they can read memory right after a turn).
+    memory_in_background: bool = True
     retrieval_k: int = 5
     retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
     retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged

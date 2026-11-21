@@ -27,6 +27,24 @@ def init_db(engine: Engine | None = None) -> None:
     engine = engine or get_engine()
     Base.metadata.create_all(engine)
     _add_new_enum_values(engine)
+    _add_new_columns(engine)
+
+
+def _add_new_columns(engine: Engine) -> None:
+    """create_all never adds a column to an existing table; add new nullable columns here."""
+    from sqlalchemy import inspect, text
+
+    timestamp = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+    new_columns = {"patient_memories": {"outdated_at": timestamp}}
+    inspector = inspect(engine)
+    for table, columns in new_columns.items():
+        if not inspector.has_table(table):
+            continue
+        present = {c["name"] for c in inspector.get_columns(table)}
+        for name, sql_type in columns.items():
+            if name not in present:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
 
 
 def _add_new_enum_values(engine: Engine) -> None:

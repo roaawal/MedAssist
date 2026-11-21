@@ -89,6 +89,24 @@ def run_config(*, session_id: str, user_id: str, tags: list[str], run_name: str)
     return cfg
 
 
+def follow_up_config(config: dict | None, run_name: str) -> dict:
+    """A fresh config for work that runs after the turn has finished (in the background), traced on the same Langfuse
+    trace. The turn's own callbacks are not reused: their run has already ended."""
+    metadata = dict((config or {}).get("metadata") or {})
+    cfg: dict = {"run_name": run_name, "metadata": {k: v for k, v in metadata.items() if k.startswith("langfuse_")},
+                 "tags": list((config or {}).get("tags") or [])}
+    trace_id = metadata.get("langfuse_trace_id")
+    if trace_id and _langfuse() is not None:
+        try:
+            from langfuse.langchain import CallbackHandler
+
+            cfg["callbacks"] = [CallbackHandler(public_key=get_settings().langfuse_public_key,
+                                                trace_context={"trace_id": trace_id})]
+        except Exception as exc:  # tracing must never stop the memory step
+            log.warning("Langfuse tracing disabled for %s: %s", run_name, exc)
+    return cfg
+
+
 def score_trace(cfg: dict, name: str, value: float, comment: str = "") -> None:
     """Attach a numeric score to the trace of `cfg` (from run_config). No-op when tracing is off."""
     trace_id = (cfg.get("metadata") or {}).get("langfuse_trace_id")

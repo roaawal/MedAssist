@@ -46,10 +46,20 @@ with session_scope() as db:
 
     st.subheader("What MedAssist remembers about you")
     st.caption("Facts distilled from your consultations. Delete anything incorrect.")
+    from html import escape
+
     for m in repo.recent_memories(db, p.id, 100):
         c1, c2 = st.columns([10, 1])
-        c1.markdown(f"- {m.fact} <small>({m.category})</small>", unsafe_allow_html=True)
+        c1.markdown(f"- {escape(m.fact)} <small>({escape(m.category)}, {m.created_at:%Y-%m-%d})</small>",
+                    unsafe_allow_html=True)
         if c2.button("🗑", key=f"mem{m.id}"):
             db.delete(m)
             db.commit()  # st.rerun() aborts the script, so commit explicitly first
             st.rerun()
+    retired = repo.recent_memories(db, p.id, 100, outdated=True)
+    if retired:
+        with st.expander(f"No longer current ({len(retired)})"):
+            st.caption("You told MedAssist these changed. They are kept for your history but no longer used in answers.")
+            for m in retired:
+                st.markdown(f"- ~~{escape(m.fact)}~~ <small>({escape(m.category)}, until {m.outdated_at:%Y-%m-%d})"
+                            "</small>", unsafe_allow_html=True)
