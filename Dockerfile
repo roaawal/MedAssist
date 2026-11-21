@@ -1,11 +1,17 @@
 # MedAssist – one image for the Streamlit app and the knowledge-base refresh job.
 #
 #   docker build -t medassist .
-#   docker run --env-file .env -p 8501:8501 medassist                       # the app → http://localhost:8501
-#   docker run --env-file .env medassist python scripts/kb_refresh.py       # the refresh job (same image)
 #
-# No secrets are baked in: every key comes from environment variables at run time
-# (an --env-file locally; app settings / Key Vault references on Azure).
+#   The app → http://localhost:8501 (Postgres from docker-compose; inside a container "localhost" is the
+#   container itself, so the database URL points at host.docker.internal):
+#   docker run --rm -v "${PWD}\.env:/app/.env:ro" -e DATABASE_URL=postgresql+psycopg://medassist:medassist@host.docker.internal:55432/medassist -p 8501:8501 --name medassist medassist
+#
+#   The refresh job (same image):
+#   docker run --rm -v "${PWD}\.env:/app/.env:ro" -e DATABASE_URL=postgresql+psycopg://medassist:medassist@host.docker.internal:55432/medassist medassist python scripts/kb_refresh.py
+#
+# No secrets are baked in. Locally the .env file is shared read-only (-v) so the app reads it exactly as it does
+# outside Docker; --env-file is not used because it keeps quotes and trailing comments as part of a value
+# (a quoted key then fails with 401). On Azure the same settings come from app settings / Key Vault references.
 
 FROM python:3.12-slim
 
