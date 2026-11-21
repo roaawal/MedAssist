@@ -11,7 +11,8 @@ from medassist.config import get_settings
 from medassist.db.models import KnowledgeSource
 from medassist.db.session import init_db, session_scope
 from medassist.kb.fetch import Fetcher
-from medassist.kb.pipeline import Outcome, is_due, refresh_source
+from medassist.kb.index import kb_for
+from medassist.kb.pipeline import Outcome, is_due, refresh_source, reindex_source
 from medassist.kb.registry import REGISTRY_DIR, load_registry, sync_registry
 
 DEFAULT_REGISTRY = REGISTRY_DIR / "ra_sources.csv"
@@ -23,9 +24,11 @@ def run_refresh(
     codes: list[str] | None = None,
     only_due: bool = True,
     index: bool = True,
+    reindex: bool = False,
     on_outcome: Callable[[Outcome], None] | None = None,
 ) -> Counter:
-    """Sync the registry, then refresh sources (one DB transaction per source). Returns action counts."""
+    """Sync the registry, then refresh sources (one DB transaction per source). Returns action counts.
+    `reindex` also rebuilds the chunks of unchanged live pages (needs `index`)."""
     import time
 
     from medassist.observability import init_telemetry, span, track
@@ -56,6 +59,10 @@ def run_refresh(
                 continue
             with span("kb_refresh_source", source_code=spec.code):
                 outcomes = refresh_source(db, spec, src, fetcher, vectorstore_for=vectorstore_for)
+                if reindex and vectorstore_for is not None:
+                    db.flush()
+                    done = {o.document_id for o in outcomes if o.action in ("new", "updated", "indexed")}
+                    outcomes += [o for o in reindex_source(src, vectorstore_for(kb_for(src))) if o.document_id not in done]
             for o in outcomes:
                 totals[o.action] += 1
                 if o.action == "error":

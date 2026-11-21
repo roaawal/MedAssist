@@ -253,6 +253,17 @@ def refresh_source(
     return outcomes
 
 
+def reindex_source(src: KnowledgeSource, vs: VectorStore) -> list[Outcome]:
+    """Rebuild the chunks of every live page of this source (same ids), e.g. after the chunk text format changed."""
+    outcomes = []
+    for doc in src.documents:
+        if doc.is_current and doc.review_status == ReviewStatus.approved and doc.indexed_chunk_ids:
+            unindex_document(doc, vs)
+            n = index_document(doc, src, vs)
+            outcomes.append(Outcome(src.source_code, doc.url, "reindexed", f"v{doc.version}, {n} chunks", doc.id))
+    return outcomes
+
+
 # ---------------- review ----------------
 def approve(db: Session, doc: KnowledgeDocument, reviewer: str, vs: VectorStore) -> int:
     if not doc.is_current:

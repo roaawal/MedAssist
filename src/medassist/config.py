@@ -90,6 +90,12 @@ class Settings(BaseSettings):
     # before the answer appears (tests turn it off so they can read memory right after a turn).
     memory_in_background: bool = True
     retrieval_k: int = 5
+    # Ranked results taken from the search before the final pick (at most 2 chunks per page, near-duplicates folded).
+    # 0 = twice retrieval_k. With only 10, half the searches (74 of 150 on the test set, 2026-11-21) ended with fewer
+    # than 5 sources, because one page's extra chunks were dropped and nothing was left to fill the slot; with 50
+    # it was 9 of 150, the right page's rank unchanged (measured with plain hybrid search, semantic ranker off). It is
+    # one search either way, no extra model call; Azure only sends back more chunk text.
+    retrieval_candidates: int = 50
     retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
     retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
 

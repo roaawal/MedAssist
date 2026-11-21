@@ -101,6 +101,19 @@ def test_score_retrieval_by_language_and_mode():
     assert "PASS  Gap between languages (rewrite)" in report
 
 
+def test_replaced_drug_label_still_counts_as_the_right_document():
+    old = "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=old"
+    row = {**ROW, "url": old, "source_code": "S024"}
+    newer = Source(title="Xeljanz", snippet="x", url=old.replace("old", "new"), source_code="S024")
+    other_label = Source(title="Humira", snippet="x", url=old.replace("old", "other"), source_code="S029")
+    result = score_retrieval([row], lambda q: [other_label, newer], None)
+    assert result["modes"]["raw"]["by_language"]["en"]["mrr"] == 0.5  # the newer label, at rank 2
+    other_page = {**ROW, "source_code": "S005"}  # web pages still need the same address
+    assert score_retrieval([other_page], lambda q: [Source(title="N", snippet="x", url="https://other",
+                                                            source_code="S005")], None)[
+        "modes"]["raw"]["by_language"]["en"]["doc_hit_at_5"] == 0.0
+
+
 def test_score_retrieval_without_rewrite_has_one_mode():
     result = score_retrieval([ROW], lambda q: [], None)
     assert list(result["modes"]) == ["raw"]
