@@ -351,3 +351,36 @@ def test_user_message_keeps_what_the_patient_typed_and_attached(monkeypatch, pat
         saved = [m for m in repo.recent_messages(db, cid, 10) if m.role == "user"][-1]
         assert out["user_message_id"] == saved.id
         assert saved.flags == flags and "[Patient attached" in saved.content  # the model's history keeps the note
+
+
+@pytest.mark.parametrize("mode", ["general", "ra"])
+def test_small_talk_gets_a_short_reply_with_no_search_and_no_memory_call(monkeypatch, mode):
+    init_db()
+    with session_scope() as db:
+        p = register_patient(db, f"s{uuid.uuid4().hex[:10]}@x.test", "pw-123456", "S")
+        conv = repo.create_conversation(db, p.id, ChatType.general if mode == "general" else ChatType.ra)
+        pid, code, cid = p.id, p.patient_code, conv.id
+    seen = []
+    model = FakeListChatModel(responses=[_triage("small_talk", query="hi"), "Hello! How can I help?"])
+    real_invoke = model.invoke
+    monkeypatch.setattr(chat, "get_chat_model", lambda temperature=None: model)
+    monkeypatch.setattr(type(model), "invoke", lambda self, msgs, **k: seen.append(msgs) or real_invoke(msgs, **k))
+    _no_search(monkeypatch)
+
+    out = chat.run_chat(mode, pid, code, cid, "hi")
+    assert out["answer"] == "Hello! How can I help?" and not out.get("sources")
+    assert len(seen) == 2  # triage and the reply: no claim check, no memory update
+    assert chat.SMALL_TALK_PROMPT in seen[1][0].content
+    assert "ra_followup_required" not in out["flags"] and "suggest_specialist" not in out["flags"]
+    with session_scope() as db:
+        assert [m.role for m in repo.recent_messages(db, cid, 10)] == ["user", "assistant"]
+        assert repo.recent_memories(db, pid, 10) == []
+
+
+def test_an_emergency_phrase_wins_over_small_talk(monkeypatch, patient):
+    pid, code, cid = patient
+    monkeypatch.setattr(chat, "get_chat_model", _fake([_triage("small_talk"), "Are you safe right now?", "[]"]))
+    monkeypatch.setattr(chat, "retrieve", lambda kb, q, k=5: [])
+    monkeypatch.setattr(chat, "web_search", lambda q: [])
+    out = chat.run_chat("general", pid, code, cid, "hi, I have crushing chest pain")
+    assert out["flags"]["emergency"] is True

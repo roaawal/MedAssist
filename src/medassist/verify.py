@@ -30,6 +30,12 @@ log = logging.getLogger(__name__)
 VERDICTS = ("supported", "partial", "unsupported", "advice")
 
 _CITE = re.compile(r"\[(\d{1,2}(?:\s*[,،]\s*\d{1,2})*)\]")
+
+
+def cited_numbers(answer: str) -> set[int]:
+    """The source numbers an answer cites: "[1]", "[2, 3]" and "[1][4]" give {1, 2, 3, 4}."""
+    return {int(n) for group in _CITE.findall(answer or "") for n in re.split(r"\s*[,،]\s*", group)}
+
 # Not after abbreviations: "P. vivax", "e.g. methotrexate", "Dr. Smith", "vs. placebo".
 _SENTENCE_END = re.compile(r"(?<=[.!?؟])(?<!\b[A-Z]\.)(?<!e\.g\.)(?<!i\.e\.)(?<!Dr\.)(?<!vs\.)\s+")
 # A line that only lists sources ("Sources: [1], [2]", "المصادر: [1]") is not a claim.

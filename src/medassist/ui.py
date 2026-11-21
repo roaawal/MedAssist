@@ -593,11 +593,25 @@ def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int |
                 pass
 
 
-def render_sources(sources: list[dict], lang: str) -> None:
-    if not sources:
+def cited_sources(sources: list[dict], answer: str | None) -> list[tuple[int, dict]]:
+    """(number, source) for the sources the answer cites, keeping their numbers so "[3]" in the text still matches
+    "[3]" in the list. Sources that were searched but not cited (a greeting, an answer from memory) are left out.
+    answer=None lists them all."""
+    numbered = list(enumerate(sources or [], 1))
+    if answer is None:
+        return numbered
+    from medassist.verify import cited_numbers
+
+    used = cited_numbers(answer)
+    return [(i, s) for i, s in numbered if i in used]
+
+
+def render_sources(sources: list[dict], lang: str, answer: str | None = None) -> None:
+    shown = cited_sources(sources, answer)
+    if not shown:
         return
-    with st.expander(f"📚 {t('sources', lang)} ({len(sources)})"):
-        for i, s in enumerate(sources, 1):
+    with st.expander(f"📚 {t('sources', lang)} ({len(shown)})"):
+        for i, s in shown:
             label = s.get("title") or s.get("url") or "Source"
             meta = " · ".join(x for x in [s.get("publisher"), str(s.get("year") or ""), s.get("origin")] if x)
             line = f"**[{i}]** [{label}]({s['url']})" if s.get("url") else f"**[{i}]** {label}"
@@ -856,7 +870,7 @@ def render_chat(mode: str, lang: str) -> None:
                 continue
             render_text(content, f"msg-{message_id}", glossary=role == "assistant", terms=flags.get("terms"))
             if role == "assistant":
-                render_sources(cites, lang)
+                render_sources(cites, lang, answer=content)
                 render_flags(flags, lang, key=f"msg-{message_id}", patient_id=user.patient_id,
                              show_specialist=(message_id == latest_handoff_id))
     # The composer sits in a row with the + menu, so Streamlit draws it in place instead of pinning it to the bottom.
@@ -1073,7 +1087,7 @@ def render_chat(mode: str, lang: str) -> None:
                 st.session_state.setdefault(f"chat_sent_images_{conversation_id}", {})[result["user_message_id"]] = thumbnails
             render_text(result["answer"], "new-answer", glossary=True,
                         terms=result.get("flags", {}).get("terms"))
-            render_sources(result.get("sources", []), lang)
+            render_sources(result.get("sources", []), lang, answer=result["answer"])
             render_flags(result.get("flags", {}), lang, show_specialist=True)
         if not history:  # name the conversation after its first question
             with session_scope() as db:

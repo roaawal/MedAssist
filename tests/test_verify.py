@@ -257,3 +257,18 @@ def test_abbreviations_do_not_end_a_sentence():
     answer = "It does not prevent relapse of P. vivax malaria [1]. Use e.g. folic acid with it [2]."
     assert [c.text for c in verify.split_claims(answer)] == [
         "It does not prevent relapse of P. vivax malaria.", "Use e.g. folic acid with it."]
+
+
+def test_cited_numbers_reads_every_citation_style():
+    assert verify.cited_numbers("A [1]. B [2, 3]. C [4][5]. D [6، 7].") == {1, 2, 3, 4, 5, 6, 7}
+    assert verify.cited_numbers("Hello! How can I help?") == set()
+
+
+def test_sources_box_lists_only_cited_sources_with_their_numbers():
+    from medassist.ui import cited_sources
+
+    sources = [{"title": f"S{i}"} for i in range(1, 6)]
+    assert [n for n, _ in cited_sources(sources, "Rest helps [1]. Fluids too [3].")] == [1, 3]
+    assert cited_sources(sources, "Hello! How can I help?") == []  # a greeting: no Sources box
+    assert cited_sources(sources, "Out of range [9].") == []
+    assert len(cited_sources(sources, None)) == 5

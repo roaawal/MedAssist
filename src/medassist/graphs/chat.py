@@ -5,6 +5,7 @@
                                             │                          └─(blocked)─────────────────┤
                                             ├─(RA, General chat)→ handoff ───────────────────────┤
                                             ├─(RA possible, General)→ generate ──────────────────┤ (screening)
+                                            ├─(small talk: hi, thanks, bye)→ generate ───────────┤ (no search)
                                             └─→ cache ─┬─(hit)───────────────────────────────────┤
                                                        └─(miss)→ retrieve → generate ─────────────┴→ persist → END
 
@@ -43,7 +44,8 @@ from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, SEE_DOCTOR_PROMPT, SMALL_TALK, SMALL_TALK_PROMPT, TRIAGE_PROMPT,
+    TRIAGE_ROUTES,
 )
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
@@ -240,7 +242,7 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
         data = {}
 
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
-    decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
+    decided_by = "model" if data.get("route") in TRIAGE_ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
     # No override of the model's "emergency" by the fixed word patterns: they miss much of what the model catches
     # (indirect self-harm, clot signs on a JAK inhibitor, infusion reactions...), so such an override would send
@@ -443,6 +445,9 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
         elif route == "see_doctor":
             extra = SEE_DOCTOR_PROMPT
             flags["see_doctor"] = True
+    if route == SMALL_TALK and not warning:
+        extra = SMALL_TALK_PROMPT
+        flags.pop("ra_followup_required", None)
 
     sources = [Source(**s) for s in state.get("sources", [])]
     profile = {k: v for k, v in (state.get("profile") or {}).items() if k not in ("name",)}
@@ -531,6 +536,8 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
         )
     if state.get("cached"):
         return out  # the same question and answer were already distilled into memory the first time
+    if state.get("route") == SMALL_TALK:
+        return out  # "hi" or "thanks" holds nothing to remember: no memory model call
     # The patient does not wait for this: the answer is shown while the memory model call runs in the background.
     job = {k: state.get(k) for k in ("patient_id", "conversation_id", "question", "answer", "mode", "language",
                                     "cache_key", "flags", "sources", "profile", "patient_docs")}
@@ -595,6 +602,8 @@ def _after_triage(state: ChatState) -> str:
         return "handoff"
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
+    if route == SMALL_TALK:
+        return "generate"  # a greeting or thanks: no search, no cached answer
     return "cache"
 
 
