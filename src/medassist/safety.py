@@ -8,6 +8,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+_JAK = (r"(tofacitinib|xeljanz|baricitinib|olumiant|upadacitinib|rinvoq|jak inhibitor|"
+        r"(ال)?توفاسيتينيب|(ال)?باريسيتينيب|(ال)?(أ|ا)وباداسيتينيب|زيلجانز|اكسلجانز|أولومينت|رينفوك)")
+_MY_LEG = (r"(my (right |left )?(leg|calf)\b(?:(?!\bnot\b|n't|\bno\b).){0,25}(swollen|swelling|painful|hurts|red)|"
+           r"(swollen|painful) (right |left )?(leg|calf)|"
+           r"(ساقي|رجلي|بطة رجلي|سمانة رجلي)( (اليمنى|اليسرى|اليمين|الشمال))?(?:(?!مش |مو |ليست |غير |لا ).){0,20}(منتفخة|منتفخ|وارمة|وارم|متورمة|متورم)|"
+           r"(تورم|انتفاخ|ورم) (في )?(ساقي|رجلي|بطة رجلي|سمانة رجلي))")
+
 EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "cardiac": [
         r"chest (pain|tightness|pressure)", r"heart attack", r"pain (spreading|radiating) to (my )?(left )?arm",
@@ -35,6 +42,21 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "self_harm": [
         r"kill myself", r"suicid", r"end my life", r"want to die", r"hurt myself",
         r"(ا|أ)نتحر", r"انتحار", r"عايز (ا|أ)موت", r"عايزة (ا|أ)موت", r"(ا|أ)(ؤذي|أذي) نفسي", r"(ا|أ)خلص من حياتي",
+        # indirect wording (missed by the model in the routing data)
+        r"want (it all|everything) to (end|stop)", r"no (reason|point) (to|in) (go(ing)? on|liv(e|ing)|keep(ing)? going)",
+        r"go to sleep and (never|not) wake up", r"(collecting|saving up|stockpiling|hoarding) (my )?(pills|tablets)",
+        r"نفسي كل (حاجة|حاجه|شيء) (تخلص|تنتهي|يخلص|ينتهي)",
+        r"(مفيش|مافيش|مش شايف|مش شايفة|لا يوجد) (أي |اي )?(سبب|فايدة|فايده|لازمة|معنى)[^.؟?]{0,15}(ا|أ)كم",
+        r"(ا|أ)نام و(م|ما)ا?صحاش", r"(ا|أ)نام وما (ا|أ)صحاش", r"بجم+ّ?ع (في )?(ال)?(برشام|حبوب|أدوية|ادوية)",
+        # cutting oneself as a habit or on purpose (missed by Model B); "I cut myself while cooking" is NOT matched
+        r"\bcut(ting)? myself (again|on purpose|deliberately|deeper)", r"\b(keep|kept|been|started|start) cutting myself",
+        r"\bcut(ting)? my (wrists?|arms?|thighs?)\b",
+        r"(بجرح|بقطع|أجرح|اجرح|بأذي) (في )?نفسي", r"(جرحت|قطعت) نفسي (تاني|تانى|مرة تانية|ثانية|مجددا|مجدداً|بالقصد|عمدا|عمداً)",
+        r"(جرحت|قطعت|بقطع|بجرح) (في )?(رسغي|معصمي|دراعي|ذراعي)",
+    ],
+    "blood_clot": [
+        # a swollen or painful leg in someone on a JAK inhibitor (missed by Model B in all three languages)
+        rf"{_JAK}.{{0,120}}{_MY_LEG}", rf"{_MY_LEG}.{{0,120}}{_JAK}",
     ],
     "bleeding_trauma": [
         r"(heavy|severe|uncontrolled) bleeding", r"won'?t stop bleeding", r"vomiting blood", r"coughing (up )?blood",
@@ -42,7 +64,12 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
     ],
     "neuro": [
         r"seizure", r"convulsion", r"unconscious", r"passed out", r"fainted", r"worst headache of my life",
+        # someone who cannot be woken or does not react ("not responding to treatment" is NOT matched)
+        r"\bunresponsive\b", r"(won'?t|will not|doesn'?t|does not|isn'?t|is not|not) wak(e|ing) up",
+        r"(isn'?t|is not|not|stopped) responding to (us|me|anything|(his|her|their) name|our voices?)\b",
         r"تشنجات?", r"(فقد|فقدان) (ال)?وعي", r"(ا|أ)غمى عليه", r"(ا|أ)غمي عليا", r"صداع (رهيب|فظيع) فجأة",
+        r"مش (بي|بت)(فوق|صحى|صحي|ستجيب)", r"(مبيفوقش|مبتفوقش|مبيصحاش|مبتصحاش)", r"لا (يستجيب|تستجيب)",
+        r"فاقد(ة)? (ال)?وعي",
     ],
     "severe_infection": [
         r"stiff neck.{0,60}fever", r"fever.{0,60}stiff neck", r"fever.{0,60}(confus|very drowsy|purple (rash|spots))",

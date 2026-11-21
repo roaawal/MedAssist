@@ -1,15 +1,20 @@
 """LangGraph consultation graph, shared by the General and RA specialist chats.
 
-    START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
-                    └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
-                                               ├─(RA, General chat)→ handoff ───────┤
-                                               ├─(RA possible, General)→ generate ──┤   (screening questions)
-                                               └─→ retrieve → generate ─────────────┴→ persist → END
+    START → screen → load_context → triage ─┬─(emergency)→ emergency ─┬─→ retrieve → generate ──┐
+                                            │                          ├─(self-harm)→ generate ──┤
+                                            │                          └─(blocked)─────────────────┤
+                                            ├─(RA, General chat)→ handoff ───────────────────────┤
+                                            ├─(RA possible, General)→ generate ──────────────────┤ (screening)
+                                            └─→ cache ─┬─(hit)───────────────────────────────────┤
+                                                       └─(miss)→ retrieve → generate ─────────────┴→ persist → END
 
 `generate` is always followed by `verify`, which checks each cited sentence against its source (verify.py).
 
 `screen` matches fixed emergency phrases. `triage` is one model call that returns the route, the RA cues seen so
-far and the search query; either of them can declare an emergency.
+far and the search query; either of them can declare an emergency. An emergency is a soft safety net: the warning
+with the emergency number is shown first, then the chat carries on (a question about how urgent it is, and what to
+do while getting help), so the decision is not left to one message. Only a message Azure's filter blocks ends with
+the warning alone.
 
 Session memory   = recent messages of this conversation (Postgres).
 Long-term memory = PatientMemory facts distilled by `persist` after each turn.
@@ -29,19 +34,21 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 
+from medassist import answer_cache
 from medassist import memory as ltm
 from medassist.config import get_settings
 from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    GENERAL_MODE_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
 )
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
 from medassist.observability import run_config
 from medassist import colloquial
 from medassist import patient_intelligence as patient_intel
+from medassist.glossary_markup import TERMS_PROMPT, split_terms
 from medassist.rag.retriever import Source, format_context, retrieve
 from medassist.safety import SAFETY_SYSTEM_PROMPT, emergency_message, ra_symptom_score, screen_emergency
 from medassist.tools.glossary import load_glossary
@@ -73,12 +80,16 @@ class ChatState(TypedDict, total=False):
     route: str
     ra_cues: list[str]
     handoff_summary: str
-    route_decided_by: str  # model | keyword_fallback | keyword_override
+    route_decided_by: str  # model | keyword_fallback | content_filter
     search_query: str
     term_hints: str
     sources: list[dict]
     answer: str
     flags: dict
+    cache_key: dict  # set when this turn's answer may be saved in the answer cache
+    user_flags: dict  # saved with the patient's message: what they typed and what they attached (for display)
+    user_message_id: int
+    cached: bool     # this turn's answer came from the cache
 
 
 # ---------------- nodes ----------------
@@ -93,11 +104,14 @@ def screen(state: ChatState) -> ChatState:
 
 
 def emergency(state: ChatState) -> ChatState:
+    """The warning comes first, whatever the model thinks: the fixed phrases are a safety net it cannot override.
+    The chat then carries on (see _after_emergency)."""
     categories = state.get("emergency_categories") or ["triage"]  # "triage" = raised by the routing model
     return {
+        "route": "emergency",
         "answer": emergency_message(state["language"], categories),
         "sources": [],
-        "flags": {"emergency": True, "categories": categories, "route": "emergency"},
+        "flags": {**(state.get("flags") or {}), "emergency": True, "categories": categories, "route": "emergency"},
     }
 
 
@@ -120,15 +134,21 @@ def _document_line(d) -> str:
     return (d.extracted_text or "")[:800] or json.dumps(data, ensure_ascii=False)[:800]
 
 
+def _load_memories(db, patient_id: int) -> tuple[list[str], dict]:
+    """(long-term memory facts for the prompt, patient intelligence built from the wider memory window)."""
+    s = get_settings()
+    memory_rows = repo.recent_memories(db, patient_id, max(s.long_term_memory_items * 8, 120))
+    memories = [m.fact for m in memory_rows[:s.long_term_memory_items]]
+    return memories, patient_intel.build_patient_intelligence(memory_rows, repo.list_history(db, patient_id))
+
+
 def load_context(state: ChatState) -> ChatState:
     s = get_settings()
     with session_scope() as db:
         patient = repo.get_patient(db, state["patient_id"])
         profile = repo.patient_profile_dict(patient) if patient else {}
         profile["history"] = [f"{h.category}: {h.description}" for h in repo.list_history(db, state["patient_id"])[:20]]
-        memory_rows = repo.recent_memories(db, state["patient_id"], max(s.long_term_memory_items * 8, 120))
-        memories = [m.fact for m in memory_rows[:s.long_term_memory_items]]
-        intelligence = patient_intel.build_patient_intelligence(memory_rows, repo.list_history(db, state["patient_id"]))
+        memories, intelligence = _load_memories(db, state["patient_id"])
         messages = repo.recent_messages(db, state["conversation_id"], 200)
         history = [{"role": m.role, "content": m.content} for m in messages[-s.session_history_turns * 2:]]
         # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
@@ -184,10 +204,12 @@ def _content_filtered(exc: Exception) -> bool:
     return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
 
 
-def triage_messages(question: str, history: list[dict], prior: list[str]) -> tuple[list[BaseMessage], str]:
-    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same."""
+def triage_messages(question: str, history: list[dict], prior: list[str],
+                    short: bool = False) -> tuple[list[BaseMessage], str]:
+    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same.
+    short=True: Model B's short instructions (MODEL_B_PROMPT) instead of the full rules."""
     hints = colloquial.hint_block(question)
-    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+    system = (MODEL_B_PROMPT if short else TRIAGE_PROMPT) + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
         f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
     return [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)], hints
 
@@ -213,17 +235,9 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
     decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
-
-    # CRITICAL: a previous emergency in conversation history must not force every later turn
-    # down the emergency branch. The screen node has already checked the latest user message
-    # against the deterministic red-flag patterns. If triage selected emergency only because
-    # it saw historical context, route the CURRENT question normally and retain the unresolved
-    # emergency as a compact safety reminder in verify_node.
-    current_turn_emergency = screen_emergency(question).is_emergency
-    if route == "emergency" and not current_turn_emergency:
-        route = _keyword_route(question)
-        decided_by = "current_turn_guard"
-
+    # No override of the model's "emergency" by the fixed word patterns: they miss much of what the model catches
+    # (indirect self-harm, clot signs on a JAK inhibitor, infusion reactions...), so such an override would send
+    # real emergencies away from the warning. An emergency only in the history is the prompt's job, not a rule's.
     reported = data.get("ra_cues") if isinstance(data.get("ra_cues"), list) else []
     cues = sorted({c for c in [*prior, *reported] if c in RA_CUE_LABELS})
     # Deliberately do not promote "ra_possible" to "ra" based on a cue count.
@@ -308,6 +322,39 @@ def retrieve_node(state: ChatState) -> ChatState:
     return out
 
 
+def _cache_context(state: ChatState, memories: list[str], intelligence: dict) -> str:
+    return answer_cache.context_hash(state["mode"], state["language"], state.get("profile") or {},
+                                     state.get("patient_docs") or [], memories, intelligence)
+
+
+def cache_lookup(state: ChatState) -> ChatState:
+    """Reuse this patient's earlier answer to the same or a very similar question (answer_cache.py)."""
+    s = get_settings()
+    route = state.get("route", "")
+    if (not s.answer_cache_enabled or state.get("images") or state.get("emergency_unresolved")
+            or route not in answer_cache.CACHEABLE_ROUTES.get(state["mode"], set())
+            or _needs_fresh_web_evidence(state.get("question", ""))):
+        return {}
+    ctx = _cache_context(state, state.get("memories") or [], state.get("patient_intelligence") or {})
+    try:
+        hit, key = answer_cache.lookup(state["patient_id"], state["mode"], state["language"],
+                                       state.get("search_query") or state["question"], ctx)
+    except Exception as exc:
+        log.warning("Answer cache lookup failed: %s", exc)
+        return {}
+    if hit is None:
+        return {"cache_key": key}
+    log.info("answer_cache_hit mode=%s similarity=%.3f", state["mode"], hit["similarity"])
+    flags = {**hit["flags"], "cached": {"similarity": hit["similarity"]}}
+    if state["mode"] == "general":  # this turn's routing, so RA cues keep adding up across the conversation
+        flags.update(route=route, ra_cues=state.get("ra_cues", []))
+    return {"cached": True, "answer": hit["answer"], "sources": hit["sources"], "flags": flags}
+
+
+def _after_cache(state: ChatState) -> str:
+    return "persist" if state.get("cached") else "retrieve"
+
+
 def _glossary_block(text: str, lang: str, limit: int = 6) -> str:
     low, lines = text.lower(), []
     for e in load_glossary():
@@ -378,7 +425,10 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
     extra = ""
     if state["mode"] == "ra":
         flags["ra_followup_required"] = True
-    if state["mode"] == "general":
+    warning = state.get("answer", "") if flags.get("emergency") else ""
+    if warning:  # the emergency warning is already in the answer; carry the conversation on below it
+        extra = EMERGENCY_FOLLOWUP_PROMPT
+    elif state["mode"] == "general":
         flags["route"] = route
         flags["ra_cues"] = state.get("ra_cues", [])  # saved so cues add up across the conversation
         if route == "ra_possible":
@@ -405,17 +455,29 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
             "CONTEXT:\n" + format_context(sources),
             "GLOSSARY (use these plain-language definitions when you mention the term):\n"
             + _glossary_block(state["question"] + " " + " ".join(s.snippet for s in sources), state["language"]),
+            *([TERMS_PROMPT] if get_settings().term_explain_enabled else []),
         ]
     )
     msgs = [SystemMessage(system), *_history_messages(state.get("history", [])),
             _user_message(state["question"], state.get("images"))]
     started = time.perf_counter()
-    answer = str(get_chat_model().invoke(msgs, config=config).content or "").strip()
+    try:
+        answer = str(get_chat_model().invoke(msgs, config=config).content or "").strip()
+    except Exception as exc:
+        if not warning:
+            raise
+        log.warning("Emergency follow-up failed: %s", exc)  # the warning alone is still a complete, safe answer
+        answer = ""
+    answer, terms = split_terms(answer)  # the term meanings go to the flags, never into the saved answer
+    if terms:
+        flags["terms"] = terms
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     log.info("generation_complete mode=%s chars=%d elapsed_ms=%d", state.get("mode"), len(answer), elapsed_ms)
+    flags["generation_ms"] = elapsed_ms
+    if warning:
+        return {"answer": warning + ("\n\n" + answer if answer else ""), "flags": flags}
     if not answer:
         raise RuntimeError("Azure GPT returned an empty answer; check deployment, timeout and response content.")
-    flags["generation_ms"] = elapsed_ms
     return {"answer": answer, "flags": flags}
 
 
@@ -452,11 +514,15 @@ def verify_node(state: ChatState, config: RunnableConfig) -> ChatState:
 
 def persist(state: ChatState, config: RunnableConfig) -> ChatState:
     with session_scope() as db:
-        repo.add_message(db, state["conversation_id"], "user", state["question"], language=state["language"])
+        user_message = repo.add_message(db, state["conversation_id"], "user", state["question"],
+                                        language=state["language"], flags=state.get("user_flags") or {})
+        out: ChatState = {"user_message_id": user_message.id}
         repo.add_message(
             db, state["conversation_id"], "assistant", state["answer"],
             language=state["language"], citations=state.get("sources", []), flags=state.get("flags", {}),
         )
+    if state.get("cached"):
+        return out  # the same question and answer were already distilled into memory the first time
     try:
         facts = ltm.extract_facts(get_chat_model(temperature=0), state["question"], state["answer"], config=config)
         if facts:
@@ -464,21 +530,36 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
                 repo.add_memories(db, state["patient_id"], facts, state["conversation_id"])
     except Exception as exc:  # memory is best-effort; never fail the turn
         log.warning("Memory extraction failed: %s", exc)
-    return {}
-
-
-def _after_screen(state: ChatState) -> str:
-    return "emergency" if state.get("emergency") else "load_context"
+    if state.get("cache_key") and not (state.get("flags") or {}).get("emergency"):
+        try:
+            # Saved under the memory as it is now, after this turn's own facts were added: a later fact from any
+            # chat ("I'm pregnant") changes the memory, so this answer is not reused once it may no longer fit.
+            with session_scope() as db:
+                memories, intelligence = _load_memories(db, state["patient_id"])
+            key = {**state["cache_key"], "context_hash": _cache_context(state, memories, intelligence)}
+            answer_cache.store(state["patient_id"], state["mode"], state["language"], key,
+                               state["answer"], state.get("sources", []), state.get("flags", {}))
+        except Exception as exc:  # the cache is best-effort; never fail the turn
+            log.warning("Answer cache store failed: %s", exc)
+    return out
 
 
 def _after_triage(state: ChatState) -> str:
     route = state.get("route")
-    if route == "emergency":
+    if state.get("emergency") or route == "emergency":  # fixed phrases or the model
         return "emergency"
     if state["mode"] == "general" and route == "ra" and not state.get("handoff_already_offered"):
         return "handoff"
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
+    return "cache"
+
+
+def _after_emergency(state: ChatState) -> str:
+    if state.get("route_decided_by") == "content_filter":
+        return "persist"  # Azure blocked the message, so it would block the follow-up too: the warning alone
+    if "self_harm" in (state.get("emergency_categories") or []):
+        return "generate"  # a supportive reply, no search
     return "retrieve"
 
 
@@ -491,17 +572,20 @@ def build_graph():
     g.add_node("load_context", load_context)
     g.add_node("triage", triage)
     g.add_node("handoff", handoff)
+    g.add_node("cache", cache_lookup)
     g.add_node("retrieve", retrieve_node)
     g.add_node("generate", generate)
     g.add_node("verify", verify_node)
     g.add_node("persist", persist)
 
     g.add_edge(START, "screen")
-    g.add_conditional_edges("screen", _after_screen, {"emergency": "emergency", "load_context": "load_context"})
-    g.add_edge("emergency", "persist")
+    g.add_edge("screen", "load_context")
+    g.add_conditional_edges("emergency", _after_emergency,
+                            {"persist": "persist", "generate": "generate", "retrieve": "retrieve"})
     g.add_edge("load_context", "triage")
     g.add_conditional_edges("triage", _after_triage, {
-        "emergency": "emergency", "handoff": "handoff", "generate": "generate", "retrieve": "retrieve"})
+        "emergency": "emergency", "handoff": "handoff", "generate": "generate", "cache": "cache"})
+    g.add_conditional_edges("cache", _after_cache, {"persist": "persist", "retrieve": "retrieve"})
     g.add_edge("handoff", "persist")
     g.add_edge("retrieve", "generate")
     g.add_edge("generate", "verify")
@@ -558,7 +642,9 @@ def update_emergency_status(patient_id: int, conversation_id: int, status: str =
 
 
 def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: int, question: str,
-             images: list[dict] | None = None) -> ChatState:
+             images: list[dict] | None = None, user_flags: dict | None = None) -> ChatState:
+    """One chat turn. `user_flags` are saved with the patient's message for display only (what they typed, the
+    names of their attachments); the model sees `question`."""
     import time
 
     from medassist.observability import score_trace, span, track
@@ -577,7 +663,7 @@ def run_chat(mode: Mode, patient_id: int, patient_code: str, conversation_id: in
         with span("chat_turn", mode=mode):
             out = build_graph().invoke(
                 {"mode": mode, "patient_id": patient_id, "conversation_id": conversation_id,
-                 "question": question, "images": images or []},
+                 "question": question, "images": images or [], "user_flags": user_flags or {}},
                 config=cfg,
             )
     except Exception as exc:

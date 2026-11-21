@@ -90,6 +90,17 @@ class Settings(BaseSettings):
     retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
     retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
 
+    # Per-patient answer cache: the same patient asking the same (or a very similar) question again gets the earlier
+    # answer without a new search and generation. Safety checks and routing still run on every message.
+    answer_cache_enabled: bool = True
+    answer_cache_threshold: float = 0.93      # embedding cosine between the two search queries
+    answer_cache_ttl_days: int = 7
+    answer_cache_max_per_patient: int = 200
+
+    # The answer model also lists the medical terms it used with a short meaning, shown on hover in the chat
+    # (glossary_markup.py). Off: only terms in data/glossary.json are explained.
+    term_explain_enabled: bool = True
+
     # Knowledge-base ingestion
     kb_auto_approve_public_domain: bool = True   # 'ingest' sources go live without manual review
     kb_crawl_delay_s: float = 2.0                # per-host politeness delay

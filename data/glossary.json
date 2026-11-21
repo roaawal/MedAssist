@@ -42,9 +42,457 @@
   {
     "term_en": "DMARD",
     "term_ar": "الأدوية المعدلة لسير المرض",
-    "aliases": ["disease-modifying antirheumatic drug", "methotrexate"],
+    "aliases": ["disease-modifying antirheumatic drug"],
     "definition_en": "Medicines that slow the underlying disease process in conditions like rheumatoid arthritis, rather than only relieving symptoms. Methotrexate is a common example.",
     "definition_ar": "أدوية تبطئ تطور المرض نفسه في أمراض مثل الروماتويد، وليس فقط تخفيف الأعراض. الميثوتريكسات مثال شائع.",
     "source": "American College of Rheumatology"
+  },
+  {
+    "term_en": "Methotrexate",
+    "term_ar": "ميثوتريكسات",
+    "aliases": ["MTX", "ميثوتركسات", "ميثوتريكسيت"],
+    "definition_en": "A DMARD taken once a week, by mouth or injection, and often the first long-term medicine for rheumatoid arthritis. It needs regular blood tests and is usually taken with folic acid.",
+    "definition_ar": "دواء من مجموعة DMARD يؤخذ مرة واحدة في الأسبوع بالفم أو بالحقن، وغالباً هو أول علاج طويل المدى لالتهاب المفاصل الروماتويدي. يحتاج إلى تحاليل دم منتظمة ويؤخذ عادةً مع حمض الفوليك.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Hydroxychloroquine",
+    "term_ar": "هيدروكسي كلوروكين",
+    "aliases": ["Plaquenil", "بلاكونيل", "هيدروكسيكلوروكين"],
+    "definition_en": "A mild DMARD used for rheumatoid arthritis and lupus. Regular eye checks are advised during long-term use.",
+    "definition_ar": "دواء خفيف من مجموعة DMARD يُستخدم لالتهاب المفاصل الروماتويدي والذئبة. يُنصح بفحص العين بانتظام عند استخدامه لفترة طويلة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Sulfasalazine",
+    "term_ar": "سلفاسالازين",
+    "aliases": ["Salazopyrin", "سالازوبيرين"],
+    "definition_en": "A DMARD used for rheumatoid arthritis and some bowel diseases. It needs regular blood tests.",
+    "definition_ar": "دواء من مجموعة DMARD يُستخدم لالتهاب المفاصل الروماتويدي وبعض أمراض الأمعاء، ويحتاج إلى تحاليل دم منتظمة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Leflunomide",
+    "term_ar": "ليفلونوميد",
+    "aliases": ["Arava", "أرافا"],
+    "definition_en": "A DMARD for rheumatoid arthritis, taken daily by mouth. It needs regular blood tests and must be stopped well before a planned pregnancy.",
+    "definition_ar": "دواء من مجموعة DMARD لالتهاب المفاصل الروماتويدي يؤخذ يومياً بالفم. يحتاج إلى تحاليل دم منتظمة ويجب إيقافه قبل التخطيط للحمل بفترة كافية.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Folic acid",
+    "term_ar": "حمض الفوليك",
+    "aliases": ["folate", "فوليك أسيد"],
+    "definition_en": "A B vitamin. With methotrexate it is taken to reduce side effects such as mouth sores and stomach upset.",
+    "definition_ar": "أحد فيتامينات ب. يؤخذ مع الميثوتريكسات لتقليل آثاره الجانبية مثل قرح الفم واضطراب المعدة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Corticosteroids",
+    "term_ar": "الكورتيزون",
+    "aliases": ["corticosteroid", "steroids", "steroid", "prednisolone", "prednisone", "كورتيزون", "بريدنيزولون", "الكورتيكوستيرويدات"],
+    "definition_en": "Strong anti-inflammatory medicines, such as prednisolone, that calm inflammation quickly. They are used at the lowest dose for the shortest time because long use has side effects, and should not be stopped suddenly without medical advice.",
+    "definition_ar": "أدوية قوية مضادة للالتهاب، مثل البريدنيزولون، تهدئ الالتهاب بسرعة. تُستخدم بأقل جرعة ولأقصر مدة لأن استخدامها الطويل له آثار جانبية، ولا يجب إيقافها فجأة دون استشارة الطبيب.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "NSAIDs",
+    "term_ar": "مضادات الالتهاب غير الستيرويدية",
+    "aliases": ["NSAID", "ibuprofen", "naproxen", "diclofenac", "Brufen", "Voltaren", "إيبوبروفين", "نابروكسين", "ديكلوفيناك", "بروفين", "فولتارين"],
+    "definition_en": "Anti-inflammatory painkillers such as ibuprofen, naproxen and diclofenac. They ease pain and swelling but do not slow joint damage, and can affect the stomach, kidneys and blood pressure.",
+    "definition_ar": "مسكنات مضادة للالتهاب مثل الإيبوبروفين والنابروكسين والديكلوفيناك. تخفف الألم والتورم لكنها لا تمنع تلف المفاصل، وقد تؤثر على المعدة والكلى وضغط الدم.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Paracetamol",
+    "term_ar": "باراسيتامول",
+    "aliases": ["acetaminophen", "Panadol", "بنادول"],
+    "definition_en": "A common painkiller and fever reducer that does not reduce inflammation. Do not take more than the dose on the pack, as too much can harm the liver.",
+    "definition_ar": "مسكن شائع وخافض للحرارة لا يقلل الالتهاب. لا تتجاوز الجرعة المكتوبة على العبوة لأن الجرعة الزائدة قد تضر الكبد.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Biologic medicines",
+    "term_ar": "الأدوية البيولوجية",
+    "aliases": ["biologic", "biologics", "biological therapy", "العلاج البيولوجي"],
+    "definition_en": "Medicines made from living cells that block specific parts of the immune system that drive inflammation. They are given by injection or drip when other DMARDs are not enough, and they raise the risk of infections.",
+    "definition_ar": "أدوية مصنوعة من خلايا حية تمنع أجزاء محددة من جهاز المناعة تسبب الالتهاب. تُعطى بالحقن أو بالتنقيط الوريدي عندما لا تكفي أدوية DMARD الأخرى، وتزيد احتمال الإصابة بالعدوى.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "TNF inhibitors",
+    "term_ar": "مثبطات TNF",
+    "aliases": ["anti-TNF", "TNF blocker", "adalimumab", "etanercept", "infliximab", "Humira", "Enbrel", "Remicade", "أداليموماب", "إيتانرسبت", "إنفليكسيماب", "هيوميرا"],
+    "definition_en": "Biologic medicines, such as adalimumab, etanercept and infliximab, that block TNF, a protein that drives inflammation. A tuberculosis test is usually done before starting.",
+    "definition_ar": "أدوية بيولوجية، مثل أداليموماب وإيتانرسبت وإنفليكسيماب، تمنع بروتين TNF الذي يسبب الالتهاب. عادةً يُجرى تحليل للسل قبل البدء بها.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Tocilizumab",
+    "term_ar": "توسيليزوماب",
+    "aliases": ["Actemra", "أكتمرا"],
+    "definition_en": "A biologic medicine that blocks interleukin-6 (IL-6), a signal that drives inflammation in rheumatoid arthritis.",
+    "definition_ar": "دواء بيولوجي يمنع الإنترلوكين 6 (IL-6)، وهو إشارة تسبب الالتهاب في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Rituximab",
+    "term_ar": "ريتوكسيماب",
+    "aliases": ["MabThera", "Rituxan", "مابثيرا"],
+    "definition_en": "A biologic medicine given by drip that lowers B cells, immune cells involved in rheumatoid arthritis.",
+    "definition_ar": "دواء بيولوجي يُعطى بالتنقيط الوريدي ويقلل الخلايا البائية (B)، وهي خلايا مناعية تشارك في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Abatacept",
+    "term_ar": "أباتاسيبت",
+    "aliases": ["Orencia", "أورنسيا"],
+    "definition_en": "A biologic medicine that calms the T cells that help drive inflammation in rheumatoid arthritis.",
+    "definition_ar": "دواء بيولوجي يهدئ الخلايا التائية (T) التي تساعد على حدوث الالتهاب في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "JAK inhibitors",
+    "term_ar": "مثبطات JAK",
+    "aliases": ["JAK inhibitor", "tofacitinib", "baricitinib", "upadacitinib", "Xeljanz", "Olumiant", "Rinvoq", "توفاسيتينيب", "باريسيتينيب", "أوباداسيتينيب"],
+    "definition_en": "Tablets, such as tofacitinib, baricitinib and upadacitinib, that block JAK enzymes inside immune cells to reduce inflammation. They need monitoring for infections, blood clots and blood test changes.",
+    "definition_ar": "أقراص، مثل توفاسيتينيب وباريسيتينيب وأوباداسيتينيب، تمنع إنزيمات JAK داخل الخلايا المناعية لتقليل الالتهاب. تحتاج إلى متابعة للعدوى وجلطات الدم وتغيرات التحاليل.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Immunosuppressant",
+    "term_ar": "مثبطات المناعة",
+    "aliases": ["immunosuppressants", "immunosuppressive", "مثبط للمناعة"],
+    "definition_en": "A medicine that lowers the activity of the immune system. It reduces inflammation but raises the risk of infections.",
+    "definition_ar": "دواء يقلل نشاط جهاز المناعة، فيخفف الالتهاب لكنه يزيد احتمال العدوى.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Antibiotic",
+    "term_ar": "المضاد الحيوي",
+    "aliases": ["antibiotics", "مضاد حيوي", "مضادات حيوية"],
+    "definition_en": "A medicine that treats infections caused by bacteria. It does not work against viruses such as colds or flu.",
+    "definition_ar": "دواء يعالج العدوى التي تسببها البكتيريا، ولا يفيد ضد الفيروسات مثل نزلات البرد والإنفلونزا.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Vaccination",
+    "term_ar": "التطعيم",
+    "aliases": ["vaccine", "vaccines", "تطعيم", "لقاح", "اللقاحات"],
+    "definition_en": "A vaccine trains the immune system to prevent an infection. People on medicines that weaken immunity should ask their doctor which vaccines suit them, as live vaccines may need to be avoided.",
+    "definition_ar": "اللقاح يدرّب جهاز المناعة على منع عدوى معينة. من يتناول أدوية تضعف المناعة يجب أن يسأل طبيبه عن اللقاحات المناسبة، لأن اللقاحات الحية قد يلزم تجنبها.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Complete blood count",
+    "term_ar": "صورة الدم الكاملة",
+    "aliases": ["CBC", "full blood count", "FBC", "صورة دم", "صورة دم كاملة"],
+    "definition_en": "A blood test that counts red cells, white cells and platelets. It can show anemia or infection and is used to check the side effects of some medicines.",
+    "definition_ar": "تحليل دم يعدّ كرات الدم الحمراء والبيضاء والصفائح الدموية. يكشف الأنيميا أو العدوى ويُستخدم لمتابعة الآثار الجانبية لبعض الأدوية.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Hemoglobin",
+    "term_ar": "الهيموجلوبين",
+    "aliases": ["haemoglobin", "هيموجلوبين"],
+    "definition_en": "The protein in red blood cells that carries oxygen. A low level means anemia.",
+    "definition_ar": "البروتين الموجود في كرات الدم الحمراء الذي يحمل الأكسجين. انخفاضه يعني وجود أنيميا.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Liver function tests",
+    "term_ar": "وظائف الكبد",
+    "aliases": ["LFT", "LFTs", "ALT", "AST", "liver enzymes", "إنزيمات الكبد", "تحليل وظائف الكبد"],
+    "definition_en": "Blood tests, such as ALT and AST, that show how the liver is working. They are checked regularly with medicines like methotrexate and leflunomide.",
+    "definition_ar": "تحاليل دم، مثل ALT وAST، توضح كيف يعمل الكبد. تُفحص بانتظام مع أدوية مثل الميثوتريكسات والليفلونوميد.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Kidney function tests",
+    "term_ar": "وظائف الكلى",
+    "aliases": ["creatinine", "eGFR", "كرياتينين", "تحليل وظائف الكلى"],
+    "definition_en": "Blood tests, such as creatinine and eGFR, that show how well the kidneys filter the blood. Some medicines need a dose change when the kidneys are not working well.",
+    "definition_ar": "تحاليل دم، مثل الكرياتينين وeGFR، توضح مدى كفاءة الكلى في تنقية الدم. بعض الأدوية تحتاج إلى تعديل الجرعة إذا كانت الكلى لا تعمل جيداً.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Antinuclear antibody",
+    "term_ar": "الأجسام المضادة للنواة",
+    "aliases": ["ANA", "antinuclear antibodies"],
+    "definition_en": "A blood test for antibodies against parts of the body's own cells. It is often positive in lupus, and can also be positive in other conditions or in healthy people.",
+    "definition_ar": "تحليل دم يكشف أجساماً مضادة لأجزاء من خلايا الجسم نفسه. غالباً يكون إيجابياً في الذئبة، وقد يكون إيجابياً في أمراض أخرى أو عند أشخاص أصحاء.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Uric acid",
+    "term_ar": "حمض اليوريك",
+    "aliases": ["urate", "يوريك أسيد"],
+    "definition_en": "A waste product in the blood. High levels can form crystals in joints and cause gout.",
+    "definition_ar": "مادة ناتجة عن تكسير بعض الأطعمة وتوجد في الدم. ارتفاعها قد يكوّن بلورات في المفاصل ويسبب النقرس.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "HbA1c",
+    "term_ar": "السكر التراكمي",
+    "aliases": ["A1c", "glycated hemoglobin"],
+    "definition_en": "A blood test showing the average blood sugar over the past 2 to 3 months. It is used to diagnose and follow diabetes.",
+    "definition_ar": "تحليل دم يوضح متوسط السكر في الدم خلال الشهرين أو الثلاثة الماضية، ويُستخدم لتشخيص السكري ومتابعته.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Vitamin D",
+    "term_ar": "فيتامين د",
+    "aliases": ["vitamin D3", "فيتامين دال"],
+    "definition_en": "A vitamin the body needs for strong bones and muscles. Low levels are common and are found with a blood test.",
+    "definition_ar": "فيتامين يحتاجه الجسم لقوة العظام والعضلات. نقصه شائع ويُكشف بتحليل دم.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Thyroid-stimulating hormone",
+    "term_ar": "الهرمون المنبه للغدة الدرقية",
+    "aliases": ["TSH", "thyroid test", "تحليل الغدة الدرقية"],
+    "definition_en": "A blood test that checks how the thyroid gland is working. Thyroid problems can cause tiredness and aches.",
+    "definition_ar": "تحليل دم يوضح كيف تعمل الغدة الدرقية. مشاكل الغدة قد تسبب الإرهاق وآلام الجسم.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Tuberculosis screening",
+    "term_ar": "تحليل السل",
+    "aliases": ["TB test", "tuberculosis test", "QuantiFERON", "IGRA", "تحليل الدرن"],
+    "definition_en": "A blood or skin test for hidden tuberculosis infection. It is done before biologic medicines or JAK inhibitors because they can make a hidden infection active.",
+    "definition_ar": "تحليل دم أو اختبار جلدي للكشف عن عدوى سل كامنة. يُجرى قبل الأدوية البيولوجية أو مثبطات JAK لأنها قد تنشّط العدوى الكامنة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "X-ray",
+    "term_ar": "الأشعة السينية",
+    "aliases": ["X-rays", "radiograph", "أشعة إكس", "أشعة عادية"],
+    "definition_en": "A quick imaging test using a small dose of radiation. In arthritis it shows bone changes such as erosions or narrowing of the joint space.",
+    "definition_ar": "فحص تصوير سريع بجرعة صغيرة من الإشعاع. في التهاب المفاصل يُظهر تغيرات العظام مثل التآكل أو ضيق المسافة داخل المفصل.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "MRI",
+    "term_ar": "الرنين المغناطيسي",
+    "aliases": ["magnetic resonance imaging", "رنين مغناطيسي"],
+    "definition_en": "An imaging test using a strong magnet, with no radiation. It shows soft tissues, inflammation and early joint damage in detail.",
+    "definition_ar": "فحص تصوير يستخدم مغناطيساً قوياً بدون إشعاع، ويُظهر الأنسجة الرخوة والالتهاب والتلف المبكر للمفاصل بالتفصيل.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Ultrasound",
+    "term_ar": "الموجات فوق الصوتية",
+    "aliases": ["ultrasound scan", "sonar", "سونار", "أشعة تلفزيونية"],
+    "definition_en": "An imaging test using sound waves, with no radiation. It can show joint swelling and inflammation of the joint lining.",
+    "definition_ar": "فحص تصوير يستخدم الموجات الصوتية بدون إشعاع، ويمكنه إظهار تورم المفاصل والتهاب بطانة المفصل.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Joint aspiration",
+    "term_ar": "بزل المفصل",
+    "aliases": ["arthrocentesis", "سحب سائل المفصل"],
+    "definition_en": "Removing fluid from a swollen joint with a needle, to test it or to relieve pressure.",
+    "definition_ar": "سحب سائل من مفصل متورم بإبرة لفحصه أو لتخفيف الضغط.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Inflammation",
+    "term_ar": "الالتهاب",
+    "aliases": ["inflammatory", "inflamed"],
+    "definition_en": "The body's defence reaction, causing redness, heat, swelling and pain. In rheumatoid arthritis the immune system causes it in the joints without an infection.",
+    "definition_ar": "رد فعل دفاعي من الجسم يسبب احمراراً وسخونة وتورماً وألماً. في التهاب المفاصل الروماتويدي يسببه جهاز المناعة في المفاصل بدون وجود عدوى.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Autoimmune disease",
+    "term_ar": "مرض مناعي ذاتي",
+    "aliases": ["autoimmune", "المناعة الذاتية", "مناعة ذاتية"],
+    "definition_en": "A condition in which the immune system attacks the body's own healthy tissue by mistake. Rheumatoid arthritis and lupus are examples.",
+    "definition_ar": "حالة يهاجم فيها جهاز المناعة أنسجة الجسم السليمة عن طريق الخطأ، مثل التهاب المفاصل الروماتويدي والذئبة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Synovitis",
+    "term_ar": "التهاب الغشاء الزلالي",
+    "aliases": ["synovium", "synovial", "الغشاء الزلالي"],
+    "definition_en": "Inflammation of the synovium, the thin lining inside a joint. It makes the joint swollen, warm and painful.",
+    "definition_ar": "التهاب الغشاء الزلالي، وهو البطانة الرقيقة داخل المفصل، ويجعل المفصل متورماً ودافئاً ومؤلماً.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Morning stiffness",
+    "term_ar": "تيبس الصباح",
+    "aliases": ["early morning stiffness", "التيبس الصباحي", "تيبس صباحي"],
+    "definition_en": "Stiff joints after waking up. Stiffness lasting more than 30 minutes is typical of inflammatory arthritis such as rheumatoid arthritis.",
+    "definition_ar": "تيبس المفاصل بعد الاستيقاظ. التيبس الذي يستمر أكثر من 30 دقيقة من سمات التهاب المفاصل الالتهابي مثل الروماتويد.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Flare",
+    "term_ar": "نشاط المرض",
+    "aliases": ["flare-up", "flares", "flare-ups"],
+    "definition_en": "A period when symptoms such as joint pain, swelling and tiredness get worse.",
+    "definition_ar": "فترة تزداد فيها الأعراض مثل ألم المفاصل والتورم والإرهاق.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Remission",
+    "term_ar": "هدوء المرض",
+    "aliases": ["in remission"],
+    "definition_en": "When the disease is quiet, with few or no signs of active inflammation. It is the main goal of treatment.",
+    "definition_ar": "عندما يكون المرض هادئاً مع علامات قليلة أو معدومة للالتهاب النشط، وهو الهدف الرئيسي للعلاج.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Erosion",
+    "term_ar": "تآكل العظم",
+    "aliases": ["erosions", "bone erosion", "joint erosion", "تآكل المفاصل"],
+    "definition_en": "Small areas of bone lost at the edge of a joint, seen on X-ray or MRI. Early treatment helps prevent them.",
+    "definition_ar": "مناطق صغيرة من العظم تتآكل عند حافة المفصل، وتظهر في الأشعة السينية أو الرنين. العلاج المبكر يساعد على منعها.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Symmetric arthritis",
+    "term_ar": "التهاب المفاصل المتماثل",
+    "aliases": ["symmetrical", "symmetric"],
+    "definition_en": "Arthritis affecting the same joints on both sides of the body, for example both wrists. It is typical of rheumatoid arthritis.",
+    "definition_ar": "التهاب يصيب نفس المفاصل في الجانبين، مثل الرسغين معاً، وهو من سمات التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "MCP joints",
+    "term_ar": "مفاصل قاعدة الأصابع",
+    "aliases": ["MCP", "metacarpophalangeal", "knuckles", "knuckle"],
+    "definition_en": "The knuckle joints where the fingers join the hand. They are often affected in rheumatoid arthritis.",
+    "definition_ar": "مفاصل البراجم حيث تلتقي الأصابع باليد، وغالباً تتأثر في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "PIP joints",
+    "term_ar": "المفاصل الوسطى للأصابع",
+    "aliases": ["PIP", "proximal interphalangeal"],
+    "definition_en": "The middle joints of the fingers. Swelling here is common in rheumatoid arthritis.",
+    "definition_ar": "المفاصل الوسطى في الأصابع، وتورمها شائع في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "MTP joints",
+    "term_ar": "مفاصل مشط القدم",
+    "aliases": ["MTP", "metatarsophalangeal"],
+    "definition_en": "The joints where the toes join the foot. Rheumatoid arthritis often affects them early.",
+    "definition_ar": "المفاصل التي تلتقي فيها أصابع القدم بالقدم، وغالباً تتأثر مبكراً في التهاب المفاصل الروماتويدي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Cartilage",
+    "term_ar": "الغضروف",
+    "aliases": ["غضروف"],
+    "definition_en": "The smooth, firm tissue covering the ends of bones in a joint so they glide easily.",
+    "definition_ar": "نسيج أملس ومتين يغطي أطراف العظام داخل المفصل لتنزلق بسهولة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Tendon",
+    "term_ar": "الوتر",
+    "aliases": ["tendons", "أوتار"],
+    "definition_en": "A strong cord that attaches muscle to bone.",
+    "definition_ar": "حبل قوي يربط العضلة بالعظم.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Osteoarthritis",
+    "term_ar": "خشونة المفاصل",
+    "aliases": ["OA", "degenerative joint disease", "الفصال العظمي"],
+    "definition_en": "Wear-related joint disease in which cartilage thins. It mostly affects knees, hips and the end joints of the fingers, and stiffness usually lasts under 30 minutes.",
+    "definition_ar": "مرض في المفاصل مرتبط بالتآكل يرق فيه الغضروف. يصيب غالباً الركبتين والوركين ومفاصل أطراف الأصابع، والتيبس عادةً أقل من 30 دقيقة.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Gout",
+    "term_ar": "النقرس",
+    "aliases": ["gouty arthritis", "نقرس"],
+    "definition_en": "Arthritis caused by uric acid crystals in a joint. It causes sudden, very painful attacks, often in the big toe.",
+    "definition_ar": "التهاب مفاصل سببه بلورات حمض اليوريك داخل المفصل، ويسبب نوبات ألم مفاجئة وشديدة غالباً في إصبع القدم الكبير.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Lupus",
+    "term_ar": "الذئبة الحمراء",
+    "aliases": ["SLE", "systemic lupus erythematosus", "الذئبة"],
+    "definition_en": "An autoimmune disease that can affect the joints, skin, kidneys and other organs.",
+    "definition_ar": "مرض مناعي ذاتي قد يصيب المفاصل والجلد والكلى وأعضاء أخرى.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Psoriatic arthritis",
+    "term_ar": "التهاب المفاصل الصدفي",
+    "aliases": [],
+    "definition_en": "Joint inflammation linked to the skin condition psoriasis. It can affect fingers, toes, the spine and the places where tendons attach.",
+    "definition_ar": "التهاب في المفاصل مرتبط بمرض الصدفية الجلدي، وقد يصيب الأصابع وأصابع القدم والعمود الفقري وأماكن اتصال الأوتار.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Fibromyalgia",
+    "term_ar": "الألم العضلي الليفي",
+    "aliases": ["فيبروميالجيا"],
+    "definition_en": "A long-term condition causing widespread pain, tiredness and poor sleep, without joint inflammation or damage.",
+    "definition_ar": "حالة مزمنة تسبب ألماً منتشراً في الجسم وإرهاقاً وقلة نوم، بدون التهاب أو تلف في المفاصل.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Carpal tunnel syndrome",
+    "term_ar": "متلازمة النفق الرسغي",
+    "aliases": ["carpal tunnel", "النفق الرسغي"],
+    "definition_en": "Pressure on a nerve at the wrist that causes numbness, tingling or pain in the thumb and fingers, often worse at night.",
+    "definition_ar": "ضغط على عصب في الرسغ يسبب تنميلاً أو وخزاً أو ألماً في الإبهام والأصابع، وغالباً يزيد ليلاً.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Anemia",
+    "term_ar": "الأنيميا",
+    "aliases": ["anaemia", "فقر الدم", "أنيميا"],
+    "definition_en": "Too few red blood cells or too little hemoglobin, which can cause tiredness and breathlessness. It is common with long-term inflammation.",
+    "definition_ar": "نقص كرات الدم الحمراء أو الهيموجلوبين، وقد يسبب الإرهاق وضيق النفس، وهو شائع مع الالتهاب المزمن.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Fatigue",
+    "term_ar": "الإرهاق",
+    "aliases": ["إرهاق"],
+    "definition_en": "Ongoing tiredness that rest does not fully relieve. It is common in inflammatory conditions.",
+    "definition_ar": "تعب مستمر لا تخففه الراحة تماماً، وهو شائع في الأمراض الالتهابية.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Hypertension",
+    "term_ar": "ارتفاع ضغط الدم",
+    "aliases": ["high blood pressure", "الضغط العالي"],
+    "definition_en": "Blood pressure that stays too high. It often has no symptoms but raises the risk of heart disease and stroke.",
+    "definition_ar": "ضغط دم مرتفع باستمرار. غالباً بدون أعراض لكنه يزيد خطر أمراض القلب والسكتة الدماغية.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Diabetes",
+    "term_ar": "السكري",
+    "aliases": ["diabetes mellitus", "مرض السكر"],
+    "definition_en": "A long-term condition in which blood sugar is too high. It is followed with tests such as HbA1c.",
+    "definition_ar": "مرض مزمن يكون فيه السكر في الدم مرتفعاً، ويُتابع بتحاليل مثل السكر التراكمي.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Rheumatologist",
+    "term_ar": "طبيب الروماتيزم",
+    "aliases": ["rheumatology", "أخصائي الروماتيزم", "طبيب روماتيزم", "دكتور روماتيزم"],
+    "definition_en": "A doctor who specialises in arthritis and autoimmune diseases of the joints, muscles and bones.",
+    "definition_ar": "طبيب متخصص في التهاب المفاصل وأمراض المناعة الذاتية التي تصيب المفاصل والعضلات والعظام.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
+  },
+  {
+    "term_en": "Physiotherapy",
+    "term_ar": "العلاج الطبيعي",
+    "aliases": ["physical therapy", "physiotherapist", "علاج طبيعي"],
+    "definition_en": "Treatment with guided exercises and other methods to keep joints moving and muscles strong.",
+    "definition_ar": "علاج بتمارين موجهة وطرق أخرى للحفاظ على حركة المفاصل وقوة العضلات.",
+    "source": "MedAssist plain-language summary (clinician review recommended)"
   }
 ]

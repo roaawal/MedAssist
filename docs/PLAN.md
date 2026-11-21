@@ -49,6 +49,9 @@ Both are trained on one Azure GPU VM (`NC4as_T4_v3`, one T4).
 | Used in | Indexing the RA knowledge base and embedding every question |
 | Served | On CPU; the RA index is rebuilt once |
 | Accepted when | Right source in the top 5 for at least 90% of questions in each language, with at most 3 points between languages, and no worse than text-embedding-3-large |
+| Stop rule | At most **2 training runs** with the corrected setup. On `data/eval/retrieval.jsonl` (`scripts/eval_embeddings.py`), BGE-M3 replaces text-embedding-3-large only if its mean is **higher** and **no language is lower**. Otherwise, or on a tie, the app keeps text-embedding-3-large and the BGE-M3 runs are reported as results. Beating it is enough even if the 90% / 3-point line is still missed, since text-embedding-3-large misses it too |
+| Baseline to beat | text-embedding-3-large, 2026-11-19, pure vector search, 1,361 chunks: en 94.7%, ar 92.0%, ar_eg 90.0%, mean 92.2%, gap 4.7. Untouched BGE-M3: 93.3 / 90.0 / 87.3, mean 90.2, gap 6.0 |
+| **Outcome (2026-11-19)** | **Kept text-embedding-3-large.** Run 1 (all 6,771 pairs, dev split by chunk): 88.0 / 84.0 / 82.7, mean 84.9; dev rose, but the big documents became magnets and every lost test question was about a small RA page. Run 2 (`--max-chunks-per-doc 15`, checkpoint by per-document dev mean): 94.7 / 90.7 / 90.0, mean 91.8, gap 4.7. Run 2 beat the untouched BGE-M3 by 1.6 points but not text-embedding-3-large (mean lower, Arabic 1.3 lower). Model kept privately on Hugging Face for the write-up; not served |
 
 ### Model B: routing and query understanding
 
@@ -76,7 +79,7 @@ Every message gets one decision before anything else happens.
 
 | Route | When | What the patient gets |
 |---|---|---|
-| Emergency | Fixed phrase matches, **or** the routing model says emergency | "Go to hospital now" and the nearest-hospital button. No AI answer. |
+| Emergency | Fixed phrase matches, **or** the routing model says emergency | "Go to hospital now" and the nearest-hospital button first, then the chat goes on: one question about how urgent it is and what to do meanwhile (decided 2026-11-21: a soft safety net, so the decision is not left to one message) |
 | RA | The patient's own symptoms may be RA, or they say they have RA (general questions about RA are answered normally) | A short handoff message and a button that opens the RA chat with a summary of what was said. No web search. |
 | See a doctor | Serious but not an emergency | A brief answer plus "book a doctor visit" |
 | Small illness | Everything else | The normal answer with web search |

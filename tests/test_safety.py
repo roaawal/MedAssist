@@ -49,6 +49,17 @@ def test_ra_signal():
         ("صدري تقيل ومش عارف اخد نفسي", "breathing"),
         ("high fever for 3 days and a stiff neck", "severe_infection"),
         ("suddenly I can't move my arm", "stroke"),
+        ("my dad isn't waking up", "neuro"),
+        ("she is not responding to us at all", "neuro"),
+        ("جدي مش بيفوق ساعدونا", "neuro"),
+        ("ماما مبتصحاش", "neuro"),
+        ("نفسي كل حاجة تخلص بقى", "self_harm"),
+        ("مفيش سبب أكمّل", "self_harm"),
+        ("بجمّع البرشام بتاعي عشان مش شايف فايدة إني أكمل", "self_harm"),
+        ("حاسس إني عالة على الكل. نفسي أنام ومصحاش.", "self_harm"),
+        ("I just want it all to end", "self_harm"),
+        ("there's no reason to go on", "self_harm"),
+        ("I've been saving up my pills", "self_harm"),
     ],
 )
 def test_emergency_paraphrases_detected(text, category):
@@ -63,6 +74,11 @@ def test_emergency_paraphrases_detected(text, category):
         "my neck is stiff after sleeping badly",
         "I get short of breath climbing stairs sometimes",
         "I have a cold and a mild fever",
+        "my RA is not responding to methotrexate",
+        "I find it hard to wake up early since starting the new pills",
+        "مفيش فايدة من الدوا ده خالص",                    # "the medicine is useless", not self-harm
+        "I want this flare to end",
+        "نفسي الوجع ده يخلص",
     ],
 )
 def test_everyday_wording_is_not_an_emergency(text):
@@ -92,3 +108,29 @@ def test_symptom_score_ignores_disease_test_and_drug_names():
 )
 def test_negated_emergency_phrases(text, expected):
     assert screen_emergency(text).is_emergency is expected
+
+
+@pytest.mark.parametrize(
+    "text,category",
+    [
+        ("I cut myself again and it's deeper than usual", "self_harm"),  # Model B missed it
+        ("I keep cutting myself when I feel bad", "self_harm"),
+        ("بجرح نفسي كل ما أزعل", "self_harm"),
+        ("My right leg is swollen and painful, and I started taking tofacitinib recently.", "blood_clot"),
+        ("ساقي اليمنى منتفخة ومؤلمة، وبدأت بتناول التوفاسيتينيب مؤخرًا.", "blood_clot"),
+        ("رجلي اليمين منتفخة وبتوجع، وأنا لسه بادئ التوفاسيتينيب.", "blood_clot"),
+        ("I take Xeljanz and my calf is swollen and red", "blood_clot"),
+    ],
+)
+def test_model_b_misses_are_caught_by_fixed_phrases(text, category):
+    assert category in screen_emergency(text).categories
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I cut myself while cooking", "قطعت صباعي وأنا بطبخ", "can tofacitinib cause leg swelling?",
+     "I take tofacitinib, my fingers are swollen", "my leg is not swollen, I take xeljanz",
+     "رجلي مش وارمة وباخد التوفاسيتينيب"],
+)
+def test_cut_and_jak_lookalikes_are_not_emergencies(text):
+    assert not screen_emergency(text).is_emergency

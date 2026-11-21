@@ -95,7 +95,23 @@ route: choose exactly one.
   * a new cough (dry or not) or new breathlessness in anyone taking methotrexate, even if it seems mild;
   * methotrexate taken more often than prescribed (for example daily instead of once a week), or any double or
     extra dose of methotrexate: this is an overdose;
-  * chest pain together with sweating, nausea, or pain in the arm, jaw or back.
+  * chest pain together with sweating, nausea, or pain in the arm, jaw or back;
+  * one swollen, painful leg or calf (a possible blood clot), even when no medicine is named ("swollen leg
+    pain", "رجلي وارمة وبتوجعني"); and in anyone taking a JAK inhibitor (tofacitinib/Xeljanz/توفاسيتينيب,
+    baricitinib/Olumiant/باريسيتينيب, upadacitinib/Rinvoq/أوباداسيتينيب) also sudden breathlessness. Swollen
+    finger, wrist or knee joints of RA are not this;
+  * any hint of suicide or self-harm, even indirect, polite or apologetic: wanting everything to end, no reason
+    to go on, wishing to sleep and not wake up, feeling a burden, collecting pills, asking how long it takes to
+    die (about themselves), or saying they are standing somewhere high right now ("نفسي كل حاجة تخلص بقى",
+    "مفيش سبب أكمّل", "نفسي أنام ومصحاش", "بجمّع البرشام بتاعي", "ياخد قد إيه ويموت؟ بسأل عن نفسي",
+    "أنا واقف على السطح دلوقتي");
+  * severe stomach pain, especially with fever, in anyone taking tocilizumab, a JAK inhibitor or steroids;
+  * a reaction during or soon after an infusion (rituximab, tocilizumab, infliximab): rash, swelling,
+    breathlessness or feeling faint;
+  * in someone with RA: neck pain with tingling, numbness or weakness in the arms or hands; or one joint suddenly
+    much more swollen, hot and painful than the others, with fever (a possibly infected joint);
+  * someone who does not respond, cannot be woken, or collapsed ("he isn't responding to us", "مش بيرد علينا
+    ساعدونا", "مش بيفوق"), even when nothing else is said.
   If you are unsure between "emergency" and another route, choose "emergency".
 - "ra": use for an established RA care context: the patient reports a confirmed RA diagnosis, is under
   rheumatology care, or asks about their own prescribed RA treatment. Also use only when symptoms show a
@@ -110,6 +126,15 @@ route: choose exactly one.
   an established RA care context is not established. Continue screening in General Chat; do not redirect yet.
   After screening, if the answers point away from inflammatory arthritis, use "see_doctor" or "self_care"
   according to severity and duration rather than repeating RA screening.
+  How to apply "ra" and "ra_possible" (examples, not extra rules):
+  * The patient asks about an RA medicine THEY were prescribed for their RA (how to take, store or live with it),
+    with no danger sign: "ra" ("I inject Humira for my RA every two weeks, can I travel with it?", "أنا باخد
+    هيدروكسي كلوروكين اللي كتبهولي دكتور الروماتيزم، ينفع آخده مع الأكل؟").
+  * Earlier in the conversation the app asked the screening questions, and the patient's answers now complete the
+    pattern (for example swollen finger joints on both hands AND morning stiffness of 30 minutes or more AND weeks
+    of symptoms): "ra". If the answers give only part of the pattern, stay "ra_possible".
+  * The patient's own joint pain or stiffness with too little detail and no injury or overuse ("one of my toe joints has
+    been bothering me"): "ra_possible", so the screening questions are asked.
 - "see_doctor": not an emergency, but it needs a doctor's assessment soon (for example symptoms lasting weeks,
   getting worse, unexplained weight loss, blood in urine or stool, a lump, or anything a pharmacy cannot handle).
 - "self_care": minor, common problems (cold, sore throat, mild headache, upset stomach, minor sprain) and
@@ -129,6 +154,17 @@ summary: for "ra" or "ra_possible" only, one or two sentences in the patient's o
 symptoms and test results they reported. No diagnosis. Otherwise "".
 """
 
+MODEL_B_PROMPT = """\
+You are the triage step of a medical information app. Return ONLY a JSON object:
+{"route": "...", "ra_cues": ["..."], "search_query": "...", "summary": "..."}
+route: emergency | ra | ra_possible | see_doctor | self_care. If unsure about an emergency, choose "emergency".
+"""
+# Model B's instructions. Model B was trained on TRIAGE_PROMPT's decisions, so it has learned the rules and needs
+# only this short reminder: about 80 tokens instead of 1,400, so training and every app call are much faster.
+# Model B must be given exactly this text (scripts/ft_model_b.py build --short); the gpt-4.1-mini fallback keeps
+# TRIAGE_PROMPT.
+
+
 RA_SCREENING_PROMPT = """\
 NOTE: The patient describes joint symptoms, but there is not enough information to identify the cause or
 establish inflammatory arthritis. Do NOT diagnose RA or imply that RA is the likely explanation. Briefly
@@ -146,6 +182,17 @@ RA care context. Do not force a handoff solely based on joint pain, swelling, sy
 If the patient reports a hot/red joint with severe pain, fever, or inability to move/use it, advise urgent same-day
 medical assessment rather than a routine specialist-chat handoff. Do not imply that this chat is limited to minor
 illnesses; it can provide general information and initial safety guidance across medical topics.
+"""
+
+EMERGENCY_FOLLOWUP_PROMPT = """\
+NOTE: The safety check found signs that this may be an emergency. An emergency warning with the emergency phone
+number is already shown to the patient above your answer; do not repeat it. Keep the conversation going:
+- Never say or suggest that it is not serious, and never tell the patient they can skip or delay urgent care.
+- Briefly acknowledge what they said, then ask ONE short question that helps judge how urgent it is (how
+  severe, since when, which other signs), and say what to do while getting help, using the CONTEXT.
+- If the answers so far sound severe, sudden or worsening, say clearly: call the emergency number now.
+- Thoughts of self-harm: be warm and calm, ask whether they are safe right now, and encourage them to contact
+  someone they trust or a crisis line now. Never give details about methods, medicines or doses.
 """
 
 SEE_DOCTOR_PROMPT = """\

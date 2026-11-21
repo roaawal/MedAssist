@@ -14,7 +14,7 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | General Medical Chat: follow-up questions, KB + trusted-web RAG, citations, specialist suggestion | ✅ | `graphs/chat.py` (`mode="general"`) |
 | RA Specialist Chat: RA knowledge base, labs-aware, guideline-first, patient-reported joint symptom map | ✅ | `graphs/chat.py` (`mode="ra"`), `ui.py` |
 | Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
-| Emergency escalation (rule-based, EN/AR/Egyptian, checked before any LLM call) | ✅ | `safety.py` |
+| Emergency escalation (fixed phrases EN/AR/Egyptian + the routing model; warning first, then the chat goes on) | ✅ | `safety.py` |
 | Patient document uploads (RA chat only, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
 | Automatic type detection: lab report, written radiology report, scan image, other | ✅ | `documents/processing.py` |
 | Lab values matched to standard tests, checked and confirmed by the patient, kept as a time series | ✅ | `labs.py`, `pages/4_My_Results.py` |
@@ -37,17 +37,18 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 ## Chat graph
 
 ```
-START → screen ─┬─(emergency phrase)→ emergency ────────────────────────────────┐
-                └─→ load_context → triage ─┬─(emergency)→ emergency ────────────┤
-                                           ├─(RA, General chat)→ handoff ───────┤
-                                           ├─(RA possible, General)→ generate → verify ──┤
-                                           └─→ retrieve → generate → verify ─────────────┴→ persist → END
+START → screen → load_context → triage ─┬─(emergency)→ emergency ─┬─→ retrieve → generate → verify ──┐
+                                        │                          ├─(self-harm)→ generate → verify ──┤
+                                        │                          └─(blocked by Azure)────────────────┤
+                                        ├─(RA, General chat)→ handoff ─────────────────────────────────┤
+                                        ├─(RA possible, General)→ generate → verify ───────────────────┤
+                                        └─→ retrieve → generate → verify ──────────────────────────────┴→ persist → END
 ```
 
 - **screen**: detects the language/dialect and matches fixed emergency phrases, with no network calls.
 - **load_context**: loads the profile, history, long-term memories, recent messages and the RA cues saved earlier in the conversation. Uploaded documents are loaded in the RA chat only.
 - **triage**: one model call returning the route (`emergency`, `ra`, `ra_possible`, `see_doctor`, `self_care`), the RA cues seen so far and a standalone English search query. If the model gives no usable answer, fixed RA phrases decide.
-- **emergency**: reached from a fixed phrase or from triage; shows the emergency message and the nearest-hospital link.
+- **emergency**: reached when a fixed phrase matched (the model cannot overrule it) or triage said emergency. The emergency message and the nearest-hospital link come first; then the chat carries on below it: one question about how urgent it is and what to do while getting help, using the search results (for self-harm: a supportive reply, no search). If that follow-up fails, or Azure's filter blocked the message, the warning stands alone.
 - **handoff** (General chat): when the patient's own symptoms may be RA, or they say they have RA, the General chat stops explaining and offers a button that opens an RA conversation starting with a summary of what they said. General questions about RA, its tests or medicines are still answered in the General chat.
 - **verify**: checks each sentence that cites a source ([1], [2, 3]) against that source's text, in one extra model call. If some are doubtful, the answer is corrected once and checked again (kept only if it is better). Sentences still doubtful are listed under the answer; the counts are saved with the message, sent as the `claims_supported` Langfuse score, and tracked in `chat_turn`. A failed check never blocks the answer. Off with `CLAIM_CHECK_ENABLED=false`.
 - **retrieve**: searches the knowledge base. General chat also searches trusted websites; RA chat only does when its knowledge base returns little.

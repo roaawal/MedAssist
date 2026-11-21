@@ -29,6 +29,9 @@ if st.button("Generate report", icon=":material/description:", type="primary"):
 with session_scope() as db:
     for i, r in enumerate(repo.list_reports(db, user.patient_id)):
         with st.expander(f"{r.created_at:%Y-%m-%d %H:%M} · {r.language}", expanded=i == 0):
-            st.markdown(r.content_markdown)
+            # The report's own language sets the direction, not a guess from its letters: an Arabic report keeps many
+            # English drug and test names. "dir-rtl"/"dir-ltr" keys get the same styling as chat messages (ui.py).
+            with st.container(key=f"dir-{'rtl' if r.language == 'ar' else 'ltr'}-report-{r.id}"):
+                st.markdown(r.content_markdown)
             st.download_button("Download (.md)", r.content_markdown, file_name=f"medassist_report_{r.id}.md",
                                key=f"dl{r.id}")

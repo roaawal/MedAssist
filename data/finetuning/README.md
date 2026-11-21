@@ -25,11 +25,12 @@ python scripts/ft_generate.py pairs                  # embeddings + hard negativ
 - **Duplicate questions:** neighbouring chunks of one leaflet often produce almost the same question. Kept twice
   with different right chunks, each would be trained as a wrong answer for the other, so `pairs` keeps only the
   first (English wording, cosine ≥ 0.93) and reports how many it dropped.
-- **Dev split:** one whole document from each kind of source (drug labels, guidelines and clinical reviews, patient
-  pages, lab tests), chosen by a hash of the URL, so a document is wholly train or wholly dev and the dev score
-  covers every kind. A document bigger than 30% of its group is skipped; a group with fewer than 3 documents keeps
-  all of them for training. About 11% of the questions. Use dev to pick the training checkpoint; keep
-  `data/eval/retrieval.jsonl` for the final, honest comparison.
+- **Dev split:** about 10% of the chunks (chosen by a hash of the chunk id), with their near-copies on other
+  sites. All their questions go to dev, and they are never used as a wrong answer in training, but the rest of their
+  documents stays in training. This matches the app (every document is indexed) and the Phase 2 test (questions about
+  chunks the model was not trained on). The first design held out 4 whole documents; it punished the model for
+  learning our own documents and its dev score fell while training. Use dev to pick the training checkpoint; keep
+  `data/eval/retrieval.jsonl` for the final, honest comparison (`scripts/eval_embeddings.py`).
 - **Licence:** every row records `source_code` and `reuse_policy`. Training uses all indexed sources by default.
   Sources with `ingest_after_review` were approved for search; **check that each one's terms also allow AI
   training** before a training run, and drop any that do not (filter by `source_code`), or generate with
@@ -54,16 +55,20 @@ and `scripts/`).
 
 ```bash
 pip install -r requirements-train.txt
-python scripts/ft_train_embeddings.py --eval-only      # score the untouched BGE-M3 on the dev documents first
+python scripts/ft_train_embeddings.py --eval-only      # score the untouched BGE-M3 on the dev questions first
 python scripts/ft_train_embeddings.py --limit 64 --epochs 1   # quick check that it runs (about a minute)
 python scripts/ft_train_embeddings.py                  # full run: 2 epochs, best epoch saved to models/bge-m3-ra
 ```
 
-- Each epoch prints the loss and "right document in the top 5" on the dev documents, per language, with the gap
+- Each epoch prints the loss and "right document in the top 5" on the dev questions, per language, with the gap
   between languages. Epoch 0 is the untouched model, so the gain is visible. The plan wants at least 90% in each
   language and a gap of at most 3 points.
 - Roughly 430 steps per epoch; a rough guess is 30-60 minutes per epoch on a T4. Use `--batch 8` if it runs out of
   memory.
+- **Balance:** use `--max-chunks-per-doc 15`. Without it the big documents (drug labels, StatPearls; up to 76
+  trained chunks each) became magnets: run 1 rose on dev but fell from 90.2% to 84.9% on the Phase 2 test, every
+  lost question being about a small RA page (CDC, NIAMS, WHO, NHS) with almost no training questions. The
+  checkpoint is picked by the **per-document mean** (every dev document counts the same), not the overall mean.
 - The dev score picks the epoch. It is **not** the acceptance test: compare the saved model with
   text-embedding-3-large on `data/eval/retrieval.jsonl` (Phase 2) before using it.
 

@@ -44,6 +44,16 @@ def test_hit_rates_count_the_right_document_per_language():
     assert one["per_lang"]["en"]["doc_hit_at_5"] == 1.0 and one["per_lang"]["ar"]["doc_hit_at_5"] == 0.0
     two = et.hit_rates(sims, anchor_keys, corpus_keys, ["en", "ar", "ar"], k=2)
     assert two["per_lang"]["ar"]["doc_hit_at_5"] == 0.5 and two["language_gap"] == 0.5
+    assert two["per_document_mean"] == 0.75  # document 10: 1 of 2 found, document 11: 1 of 1
+
+
+def test_big_documents_are_capped_and_a_chunk_keeps_all_its_questions():
+    rows = [{"chunk_id": f"big{c}", "positive_key": [1, c], "lang": lang} for c in range(10) for lang in ("en", "ar")]
+    rows += [{"chunk_id": "small0", "positive_key": [2, 99], "lang": "en"}]
+    capped = et.cap_per_document(rows, 3)
+    big = {r["chunk_id"] for r in capped if r["positive_key"][0] == 1}
+    assert len(big) == 3 and len(capped) == 3 * 2 + 1  # both languages of a kept chunk stay; the small one is kept
+    assert capped == et.cap_per_document(rows, 3) and et.cap_per_document(rows, 0) == rows
 
 
 def test_pairs_file_without_keys_is_refused_with_the_fix(tmp_path):
@@ -55,15 +65,16 @@ def test_pairs_file_without_keys_is_refused_with_the_fix(tmp_path):
         et.read_pairs(tmp_path / "missing.jsonl")
 
 
-def test_a_dev_document_is_never_a_wrong_answer_in_training(tmp_path):
-    def row(split, doc, negatives):
-        return {"anchor": "q", "positive": f"c{doc}", "split": split, "lang": "en", "positive_key": [doc, doc],
-                "negatives": [f"c{d}" for d in negatives], "negative_keys": [[d, d] for d in negatives]}
+def test_a_dev_chunk_is_never_a_wrong_answer_in_training(tmp_path):
+    def row(split, group, negatives, doc=0):
+        return {"anchor": "q", "positive": f"c{group}", "split": split, "lang": "en", "positive_key": [doc, group],
+                "negatives": [f"c{g}" for g in negatives], "negative_keys": [[5, g] for g in negatives]}
 
     path = tmp_path / "p.jsonl"
-    path.write_text("\n".join(json.dumps(r) for r in [row("train", 1, [2, 9, 3]), row("dev", 9, [1])]) + "\n")
+    path.write_text("\n".join(json.dumps(r) for r in [row("train", 1, [2, 9, 3]), row("dev", 9, [1], doc=5)]) + "\n")
     train, dev = et.read_pairs(path)
-    assert train[0]["negatives"] == ["c2", "c3"] and train[0]["negative_keys"] == [[2, 2], [3, 3]]
+    # chunk 9 is dev and goes; chunks 2 and 3 share its document (5) but stay as wrong answers
+    assert train[0]["negatives"] == ["c2", "c3"] and train[0]["negative_keys"] == [[5, 2], [5, 3]]
     assert dev[0]["negatives"] == ["c1"]  # dev rows are left as they are
 
 

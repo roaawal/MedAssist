@@ -206,6 +206,13 @@ def test_acr_eular_full_score():
     md = evidence.acr_eular_markdown(r)
     assert "**8 / 10**" in md and "not a diagnosis" in md
 
+    ar = evidence.acr_eular(facts, "ar")  # same points; Arabic wording; test names stay in English
+    assert [d.points for d in ar["domains"]] == [3, 3, 1, 1] and ar["score"] == 8
+    md_ar = evidence.acr_eular_markdown(ar)
+    assert "ACR/EULAR 2010" in md_ar and "المجموع" in md_ar and "ليست تشخيصًا" in md_ar
+    assert all(name in md_ar for name in ("RF", "ACPA", "CRP", "ESR")) and "Joint involvement" not in md_ar
+    assert "مرتفع" in md_ar and "(high)" not in md_ar
+
 
 @pytest.mark.parametrize("marks,points", [
     ({"knee_left": ["tender"]}, 0),

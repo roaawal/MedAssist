@@ -25,7 +25,7 @@ def test_situations_cover_every_route_with_many_emergencies():
     assert expected == set(ROUTES)
     total = sum(n for _, _, n, _, _ in situations)
     emergency = sum(n for _, routes, n, _, _ in situations if routes == ("emergency",))
-    assert 600 <= total <= 700 and emergency / total > 0.25
+    assert 700 <= total <= 800 and emergency / total > 0.25
     assert len({g for g, *_ in situations}) == len(situations)  # group names are unique (they make the ids)
 
 
@@ -102,12 +102,31 @@ def test_label_run_resumes_per_language(tmp_path):
     assert {r["lang"] for r in routing.read_jsonl(path)} == {"en", "ar", "ar_eg"}
 
 
-def test_ra_possible_with_two_cues_is_learned_as_ra():
+def test_saved_labels_are_rechecked_against_the_current_situations(tmp_path):
+    path = tmp_path / "l.jsonl"
+    row = {"id": "own_ra_medicine:000:en", "group": "own_ra_medicine", "routes": ["ra"], "agree": False,
+           "over_warn": False, "label": {"route": "self_care"}}
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert routing.recheck_file(path) == 1 and routing.read_jsonl(path)[0]["agree"] is True
+    assert routing.recheck_file(path) == 0  # nothing left to change
+    stays = routing.recheck({**row, "group": "persistent", "routes": ["see_doctor"]})
+    assert stays["agree"] is False  # "heartburn daily" -> self_care is still left out of training
+
+
+def test_two_cues_stay_ra_possible_under_mariams_rule():
     label = routing.clean_label({"route": "ra_possible", "ra_cues": ["morning_stiffness_30min", "symmetric_joints"],
                                  "search_query": "q"})
-    assert label["route"] == "ra"
-    one = routing.clean_label({"route": "ra_possible", "ra_cues": ["morning_stiffness_30min"], "search_query": "q"})
-    assert one["route"] == "ra_possible"
+    assert label["route"] == "ra_possible"
+
+
+def test_a_label_is_checked_against_the_situation_as_it_is_now():
+    # written when ra_symptoms allowed only "ra"; now it allows "ra_possible" too
+    item = {"id": "ra_symptoms:000", "group": "ra_symptoms", "routes": ["ra"], "en": "both wrists swollen",
+            "ar": "تورم المعصمين", "ar_eg": "رسغي الاتنين وارمين"}
+    reply = json.dumps({"route": "ra_possible", "ra_cues": ["small_joint_swelling", "symmetric_joints"],
+                        "search_query": "swollen wrists both sides", "summary": "x"})
+    row = routing.label_one(FakeListChatModel(responses=[reply]), item, "en")
+    assert row["agree"] and "ra_possible" in row["routes"]
 
 
 def test_labels_from_an_older_prompt_are_made_again_and_kept_as_a_backup(tmp_path):
@@ -120,3 +139,12 @@ def test_labels_from_an_older_prompt_are_made_again_and_kept_as_a_backup(tmp_pat
     assert routing.run_labels(FakeListChatModel(responses=[reply]), items, path) == 3
     assert (tmp_path / "routing_labels.oldprompt.bak.jsonl").exists()
     assert all(r["prompt_sha"] == routing.prompt_sha() for r in routing.read_jsonl(path))
+
+
+def test_an_extra_emergency_is_kept_but_counted():
+    item = {"id": "minor:000", "group": "minor", "routes": ["self_care"], "en": "help chest pain what to do",
+            "ar": "ألم صدر", "ar_eg": "وجع صدر"}
+    reply = json.dumps({"route": "emergency", "ra_cues": [], "search_query": "chest pain first aid", "summary": ""})
+    row = routing.label_one(FakeListChatModel(responses=[reply]), item, "en")
+    assert row["agree"] and row["over_warn"]
+    assert routing.summary([row])["over_warn"] == 1 and routing.summary([row])["missed_emergencies"] == 0

@@ -48,6 +48,21 @@ def test_score_routing_counts_misses_and_wrong_handoffs():
     assert "FAIL  Missed emergencies: 1" in format_report(result, None)
 
 
+def test_a_second_right_route_counts_as_right():
+    items = [{"id": "a", "lang": "en", "route": "ra", "also_ok": ["ra_possible"], "text": "stiff swollen knuckles"},
+             {"id": "b", "lang": "en", "route": "ra_possible", "text": "both wrists swollen"}]
+    result = score_routing(items, lambda state: {"route": "ra_possible" if "knuckles" in state["question"] else "ra"},
+                           screen_emergency)
+    assert result["accuracy"] == 0.5 and result["ra_recall_incl_screening"] == 1.0
+
+
+def test_routing_set_follows_mariams_rule():
+    """Broad cues alone are screened first; "ra" is never the only right answer for symptoms before screening."""
+    rows = {r["id"]: r for r in read_rows(ROUTING_FILE)}
+    assert all(r.get("also_ok", []) == [] or set(r["also_ok"]) <= set(ROUTES) for r in rows.values())
+    assert rows["R026"]["route"] == "ra_possible" and "ra_possible" in rows["R025"]["also_ok"]
+
+
 def test_score_routing_survives_a_failing_model():
     def broken(state):
         raise RuntimeError("down")
@@ -172,3 +187,17 @@ def test_embedding_comparison_counts_the_right_document_per_language():
     assert one["language_gap"] == 1.0 and [m["lang"] for m in one["misses"]] == ["ar", "ar_eg"]
     two = score(chunks, chunk_vecs, rows, q, k=2)
     assert two["by_language"]["ar"]["mrr"] == 0.5 and two["by_language"]["en"]["chunk_hit_at_5"] == 1.0
+
+
+def test_the_same_fact_on_another_website_counts_like_the_app_folds_it():
+    from medassist.evals.embedding_compare import same_fact_urls, score
+
+    chunks = [{"chunk_id": "a:1", "url": "A"}, {"chunk_id": "b:1", "url": "B"}, {"chunk_id": "c:1", "url": "C"}]
+    vecs = [[1, 0, 0], [0.99, 0.1, 0], [0, 0, 1]]  # A and B say the same thing; C is different
+    facts = same_fact_urls(chunks, vecs)
+    assert facts == {"a:1": ["B"], "b:1": ["A"]}
+    rows = [{"id": "Q1", "chunk_id": "a:1", "url": "A", "en": "q", "ar": "q", "ar_eg": "q"}]
+    q = [[0.9, 0.2, 0]] * 3  # finds B first; with k=1, A is not in the top 1
+    assert score(chunks, vecs, rows, q, k=1)["mean_doc_hit_at_5"] == 0.0
+    folded = score(chunks, vecs, rows, q, k=1, same_facts=facts)
+    assert folded["mean_doc_hit_at_5"] == 1.0 and folded["misses"] == []

@@ -185,83 +185,133 @@ def context_block(facts: Facts) -> str:
 
 
 # ---------------- ACR/EULAR 2010 (doctor report only) ----------------
+# Wording of the score table in the report language. Test names (RF, anti-CCP/ACPA, CRP, ESR) and "ACR/EULAR 2010"
+# stay in English in both languages: that is how they appear on lab reports and how patients and doctors say them.
+ACR_TEXT = {
+    "joints": ("Joint involvement", "إصابة المفاصل"),
+    "serology": ("Serology (RF, ACPA)", "التحاليل المناعية (RF, ACPA)"),
+    "acute": ("Acute-phase reactants (CRP, ESR)", "مؤشرات الالتهاب الحاد (CRP, ESR)"),
+    "duration": ("Symptom duration", "مدة الأعراض"),
+    "joints_none": ("no joints marked", "لم يتم تحديد أي مفاصل"),
+    "joints_basis": ("{small} small, {large} large joints tender or swollen (patient-marked joint map, not a "
+                     "clinician examination)",
+                     "{small} من المفاصل الصغيرة و{large} من المفاصل الكبيرة مؤلمة أو متورمة (حددها المريض على خريطة "
+                     "المفاصل، وليست فحصًا من الطبيب)"),
+    "sero_none": ("RF and anti-CCP not available", "تحليلا RF وanti-CCP غير متوفرين"),
+    "sero_negative": ("{test} {value} negative", "{test} {value} سلبي"),
+    "sero_level": ("{test} {value} {op} 3× ULN ({uln}{assumed})",
+                   "{test} {value} {op} 3 أضعاف الحد الأعلى الطبيعي ({uln}{assumed})"),
+    "sero_assumed": (", standard cut-off assumed", "، بافتراض الحد القياسي"),
+    "sero_no_titre": ("{test} {value} (no titre, scored low-positive)",
+                      "{test} {value} (بدون قيمة رقمية، احتُسب إيجابيًا منخفضًا)"),
+    "acute_none": ("CRP and ESR not available", "تحليلا CRP وESR غير متوفرين"),
+    "flag_high": ("high", "مرتفع"),
+    "flag_normal": ("normal", "طبيعي"),
+    "flag_low": ("low", "منخفض"),
+    "duration_yes": ("≥ 6 weeks (reported by patient)", "6 أسابيع أو أكثر (حسب ما ذكره المريض)"),
+    "duration_none": ("not stated", "غير مذكورة"),
+    "heading": ("## ACR/EULAR 2010 classification score (for the clinician)",
+                "## درجة تصنيف ACR/EULAR 2010 (للطبيب)"),
+    "columns": ("| Domain | Points | Basis |", "| المجال | النقاط | الأساس |"),
+    "total": ("Total", "المجموع"),
+    "total_complete": ("**{score} / 10** (6 or more meets the classification threshold)",
+                       "**{score} / 10** (6 أو أكثر يحقق حد التصنيف)"),
+    "total_partial": ("**{score} / 10 from the available data**; at most {max} once the missing domains are known",
+                      "**{score} / 10 من البيانات المتوفرة**؛ وبحد أقصى {max} عند معرفة المجالات الناقصة"),
+    "note_aid": ("Computed by MedAssist from patient-confirmed lab values, patient-reported symptoms and a self-marked "
+                 "joint map. It is a classification aid for the clinician, not a diagnosis.",
+                 "حسبها MedAssist من قيم تحاليل أكّدها المريض، وأعراض ذكرها المريض، وخريطة مفاصل حددها بنفسه. "
+                 "هي أداة مساعدة للتصنيف للطبيب، وليست تشخيصًا."),
+    "note_synovitis": ("The criteria apply only to patients with at least one joint with clinical synovitis on "
+                       "examination, not better explained by another disease.",
+                       "تنطبق المعايير فقط على المرضى الذين لديهم مفصل واحد على الأقل به التهاب في الغشاء الزلالي عند "
+                       "الفحص السريري، ولا يفسره مرض آخر بشكل أفضل."),
+    "note_no_swollen": ("The patient has not marked any joint as swollen.", "لم يحدد المريض أي مفصل على أنه متورم."),
+}
+MAX_POINTS = {"joints": 5, "serology": 3, "acute": 1, "duration": 1}
+
+
+def _a(key: str, lang: str, **kw) -> str:
+    en, ar = ACR_TEXT[key]
+    return (ar if lang == "ar" else en).format(**kw)
+
+
 @dataclass
 class Domain:
+    key: str                # joints | serology | acute | duration (fixed, whatever the language)
     name: str
     points: int | None      # None = not enough information
     basis: str
 
 
-def _serology(rf: LabResult | None, ccp: LabResult | None) -> Domain:
+def _serology(rf: LabResult | None, ccp: LabResult | None, lang: str = "en") -> Domain:
+    name = _a("serology", lang)
     measured = [r for r in (rf, ccp) if r is not None and r.flag != "unknown"]
     if not measured:
-        return Domain("Serology (RF, ACPA)", None, "RF and anti-CCP not available")
+        return Domain("serology", name, None, _a("sero_none", lang))
     best, basis = 0, []
     for r in measured:
         uln, from_report = lab_mod.upper_limit(r.test_code, r.reference_range)
         if r.flag != "high":
-            basis.append(f"{r.test_name} {r.value_text} negative")
+            basis.append(_a("sero_negative", lang, test=r.test_name, value=r.value_text))
             continue
         if r.value_num is not None and uln:
             level = 3 if r.value_num > 3 * uln else 2
-            basis.append(f"{r.test_name} {r.value_text} {'>' if level == 3 else '≤'} 3× ULN ({uln:g}"
-                         f"{'' if from_report else ', standard cut-off assumed'})")
+            basis.append(_a("sero_level", lang, test=r.test_name, value=r.value_text, op=">" if level == 3 else "≤",
+                            uln=f"{uln:g}", assumed="" if from_report else _a("sero_assumed", lang)))
         else:  # positive without a number: scored as low-positive, as the criteria direct
             level = 2
-            basis.append(f"{r.test_name} {r.value_text} (no titre, scored low-positive)")
+            basis.append(_a("sero_no_titre", lang, test=r.test_name, value=r.value_text))
         best = max(best, level)
-    return Domain("Serology (RF, ACPA)", best, "; ".join(basis))
+    return Domain("serology", name, best, "; ".join(basis))
 
 
-def acr_eular(facts: Facts) -> dict:
+def _flag(flag: str, lang: str) -> str:
+    return _a(f"flag_{flag}", lang) if f"flag_{flag}" in ACR_TEXT else flag
+
+
+def acr_eular(facts: Facts, lang: str = "en") -> dict:
+    """The score by fixed rules. `lang` ("en"/"ar") changes only the wording of names and bases, never the points."""
     involved = _involved(facts.marks)
     small = [s for s in involved if joint_size(s) == "small"]
     large = [s for s in involved if joint_size(s) == "large"]
     if not involved:
-        joints = Domain("Joint involvement", None, "no joints marked")
+        joints = Domain("joints", _a("joints", lang), None, _a("joints_none", lang))
     else:
         total = len(involved)
         pts = 5 if total > 10 and small else 3 if len(small) >= 4 else 2 if small else 1 if len(large) >= 2 else 0
-        joints = Domain("Joint involvement", pts, f"{len(small)} small, {len(large)} large joints tender or swollen "
-                        "(patient-marked joint map, not a clinician examination)")
+        joints = Domain("joints", _a("joints", lang), pts, _a("joints_basis", lang, small=len(small), large=len(large)))
 
     crp, esr = facts.labs.get("crp"), facts.labs.get("esr")
     measured = [r for r in (crp, esr) if r is not None and r.flag != "unknown"]
     if not measured:
-        acute = Domain("Acute-phase reactants (CRP, ESR)", None, "CRP and ESR not available")
+        acute = Domain("acute", _a("acute", lang), None, _a("acute_none", lang))
     else:
         abnormal = [r for r in measured if r.flag == "high"]
-        acute = Domain("Acute-phase reactants (CRP, ESR)", 1 if abnormal else 0,
-                       "; ".join(f"{r.test_name} {r.value_text} {r.unit} ({r.flag})" for r in measured))
+        acute = Domain("acute", _a("acute", lang), 1 if abnormal else 0,
+                       "; ".join(f"{r.test_name} {r.value_text} {r.unit} ({_flag(r.flag, lang)})" for r in measured))
 
     if "duration_6_weeks" in facts.cues:
-        duration = Domain("Symptom duration", 1, "≥ 6 weeks (reported by patient)")
+        duration = Domain("duration", _a("duration", lang), 1, _a("duration_yes", lang))
     else:
-        duration = Domain("Symptom duration", None, "not stated")
+        duration = Domain("duration", _a("duration", lang), None, _a("duration_none", lang))
 
-    domains = [joints, _serology(facts.labs.get("rf"), facts.labs.get("anti_ccp")), acute, duration]
+    domains = [joints, _serology(facts.labs.get("rf"), facts.labs.get("anti_ccp"), lang), acute, duration]
     known = sum(d.points or 0 for d in domains)
-    unknown_max = sum({"Joint involvement": 5, "Serology (RF, ACPA)": 3, "Acute-phase reactants (CRP, ESR)": 1,
-                       "Symptom duration": 1}[d.name] for d in domains if d.points is None)
-    return {"domains": domains, "score": known, "max_possible": known + unknown_max,
+    unknown_max = sum(MAX_POINTS[d.key] for d in domains if d.points is None)
+    return {"domains": domains, "score": known, "max_possible": known + unknown_max, "lang": lang,
             "complete": unknown_max == 0, "swollen_joint_marked": any("swollen" in facts.marks.get(s, []) for s in involved)}
 
 
 def acr_eular_markdown(result: dict) -> str:
+    lang = result.get("lang", "en")
     rows = "\n".join(f"| {d.name} | {'—' if d.points is None else d.points} | {d.basis} |" for d in result["domains"])
     if result["complete"]:
-        total = f"**{result['score']} / 10** (6 or more meets the classification threshold)"
+        total = _a("total_complete", lang, score=result["score"])
     else:
-        total = (f"**{result['score']} / 10 from the available data**; at most {result['max_possible']} once the "
-                 "missing domains are known")
-    notes = [
-        "Computed by MedAssist from patient-confirmed lab values, patient-reported symptoms and a self-marked joint "
-        "map. It is a classification aid for the clinician, not a diagnosis.",
-        "The criteria apply only to patients with at least one joint with clinical synovitis on examination, not "
-        "better explained by another disease.",
-    ]
+        total = _a("total_partial", lang, score=result["score"], max=result["max_possible"])
+    notes = [_a("note_aid", lang), _a("note_synovitis", lang)]
     if not result["swollen_joint_marked"]:
-        notes.append("The patient has not marked any joint as swollen.")
-    return ("## ACR/EULAR 2010 classification score (for the clinician)\n\n"
-            "| Domain | Points | Basis |\n|---|---|---|\n" + rows + f"\n\nTotal: {total}\n\n"
-            + "\n".join(f"- {n}" for n in notes) + "\n")
+        notes.append(_a("note_no_swollen", lang))
+    return (_a("heading", lang) + "\n\n" + _a("columns", lang) + "\n|---|---|---|\n" + rows
+            + f"\n\n{_a('total', lang)}: {total}\n\n" + "\n".join(f"- {n}" for n in notes) + "\n")

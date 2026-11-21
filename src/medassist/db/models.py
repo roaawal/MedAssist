@@ -237,6 +237,26 @@ class DoctorReport(Base):
     patient: Mapped[Patient] = relationship(back_populates="reports")
 
 
+class CachedAnswer(Base):
+    """A patient's earlier answer, reused when the same patient asks the same or a very similar question
+    (answer_cache.py). Never shared between patients."""
+
+    __tablename__ = "answer_cache"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    language: Mapped[str] = mapped_column(String(8))
+    query: Mapped[str] = mapped_column(Text)                # triage's stand-alone search query, normalised
+    embedding: Mapped[list | None] = mapped_column(JSON)
+    context_hash: Mapped[str] = mapped_column(String(64))   # profile, history and documents the answer was based on
+    answer: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    flags: Mapped[dict] = mapped_column(JSON, default=dict)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AuditLog(Base):
     """Every access to patient data by someone other than the patient is logged."""
 

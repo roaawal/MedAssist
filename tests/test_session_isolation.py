@@ -58,7 +58,22 @@ def test_patient_sees_own_history(two_patients):
     at = AppTest.from_file(GENERAL_PAGE, default_timeout=60)
     at.session_state["user"] = a
     at.run()
+    # Signing in opens a fresh chat; the earlier one is waiting in the history list.
+    assert "ALICE-PRIVATE" not in _texts(at)
+    assert at.session_state["conversation_id_general"] != a_conv
+    at.sidebar.selectbox(key="chat_history_choice_general").select(a_conv).run()
     assert "ALICE-PRIVATE" in _texts(at)
+
+
+def test_signing_in_reuses_an_empty_newest_chat(two_patients):
+    a, _, _ = two_patients
+    for _ in range(2):  # two visits without asking anything
+        at = AppTest.from_file(GENERAL_PAGE, default_timeout=60)
+        at.session_state["user"] = a
+        at.run()
+        assert not at.exception
+    with session_scope() as db:
+        assert len(repo.list_conversations(db, a.patient_id, ChatType.general)) == 2  # the old one and one blank
 
 
 def test_chat_engine_refuses_someone_elses_conversation(two_patients, monkeypatch):
