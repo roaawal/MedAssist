@@ -162,7 +162,7 @@ def retrieve(kb: KB, query: str, k: int = 5) -> list[Source]:
     s = get_settings()
     vs = get_vectorstore(kb)
     try:
-        pairs = vs.similarity_search_with_relevance_scores(query, k=k * 2)
+        pairs = vs.similarity_search_with_relevance_scores(query, k=max(s.retrieval_candidates or k * 2, k))
         cands = [(_to_source(d), score) for d, score in pairs]
         similar = semantic_similar([c for c, _ in cands], s.retrieval_dedup_threshold) if s.retrieval_dedup else None
         return rerank(cands, k, similar)
@@ -178,7 +178,12 @@ def retrieve(kb: KB, query: str, k: int = 5) -> list[Source]:
         return []
 
 
-def format_context(sources: list[Source], max_chars: int = 1500) -> str:
+# Characters of each source the writer and the claim checker see: a whole chunk (up to 1,200 characters of text)
+# plus its heading path, which is long in some guidelines.
+SNIPPET_CHARS = 1800
+
+
+def format_context(sources: list[Source], max_chars: int = SNIPPET_CHARS) -> str:
     if not sources:
         return "(no sources retrieved)"
     blocks = []

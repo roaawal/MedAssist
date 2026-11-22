@@ -1,0 +1,30 @@
+# Secrets – never in the image (keys come from environment variables at run time)
+.env
+.env.*
+.demo_credentials
+*.pem
+*.key
+
+# Local state and databases
+*.db
+.chroma/
+.uploads/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.claude/
+
+# Copyrighted publisher PDFs (mount them for a refresh that needs them)
+data/sources/files/
+
+# Not needed to run the app: evals, fine-tuning data, Kaggle bundles, trained models, tests
+data/eval/
+data/finetuning/
+kaggle_*
+*.zip
+models/
+tests/
+requirements-train.txt
+docs/

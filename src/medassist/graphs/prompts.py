@@ -63,6 +63,10 @@ RA_CUE_LABELS = (
 )
 
 ROUTES = ("emergency", "ra", "ra_possible", "see_doctor", "self_care")
+# Not a medical route: greetings, thanks, goodbyes and messages with no meaning get a short reply with no search.
+# Kept out of ROUTES, which the routing eval set and the fine-tuning data are built on.
+SMALL_TALK = "small_talk"
+TRIAGE_ROUTES = (*ROUTES, SMALL_TALK)
 
 TRIAGE_PROMPT = """\
 You are the triage step of a medical information app. Use conversation history for clinical context, but
@@ -139,6 +143,12 @@ route: choose exactly one.
   getting worse, unexplained weight loss, blood in urine or stool, a lump, or anything a pharmacy cannot handle).
 - "self_care": minor, common problems (cold, sore throat, mild headache, upset stomach, minor sprain) and
   general health questions, including questions about any disease, test or medicine.
+- "small_talk": the latest message is ONLY a greeting, thanks, a goodbye or a short reaction ("hi", "thanks",
+  "bye", "great", "مرحبا", "شكرا يا دكتور", "مع السلامة"), or has no meaning at all (random letters, only
+  punctuation or emoji). Not "small_talk" when it also mentions a symptom, medicine, test, worry or any question
+  ("hi, my knee hurts", "thanks, and can I take it with food?"), or when it answers a question the app just asked
+  ("yes", "two weeks", "both hands", "no fever"): route those by the conversation. A vague message that is about
+  the patient's health ("it's the thing again") is not "small_talk". When unsure, do not choose "small_talk".
 
 ra_cues: every cue present in the conversation so far. Keep the CUES ALREADY NOTED unless the patient has since
 denied them. Use only these labels:
@@ -193,6 +203,18 @@ number is already shown to the patient above your answer; do not repeat it. Keep
 - If the answers so far sound severe, sudden or worsening, say clearly: call the emergency number now.
 - Thoughts of self-harm: be warm and calm, ask whether they are safe right now, and encourage them to contact
   someone they trust or a crisis line now. Never give details about methods, medicines or doses.
+"""
+
+SMALL_TALK_PROMPT = """\
+NOTE: The patient's message is small talk (a greeting, thanks, a goodbye or a short reaction) or could not be
+understood. Nothing was searched, and none is needed. Reply in one or two short, warm sentences:
+- a greeting: greet them back and ask how you can help;
+- thanks or a reaction: say you are glad to help and that they can ask anytime;
+- a goodbye: say goodbye and wish them well;
+- a message with no meaning (random letters, only symbols): say kindly that you did not understand it and ask them
+  to write their question again.
+Give no medical information, ask no screening or symptom questions, and do not cite anything. Do not say that no
+sources were found.
 """
 
 SEE_DOCTOR_PROMPT = """\

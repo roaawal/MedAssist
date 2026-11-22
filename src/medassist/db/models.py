@@ -146,6 +146,8 @@ class PatientMemory(Base):
     category: Mapped[str] = mapped_column(String(64), default="general")
     source_conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Set when the patient later said this is no longer true (kept, not deleted, so the record stays auditable).
+    outdated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
 
     patient: Mapped[Patient] = relationship(back_populates="memories")
 

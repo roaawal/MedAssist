@@ -4,6 +4,7 @@
     python scripts/kb_refresh.py --source S005 S016   # only these (ignores the schedule)
     python scripts/kb_refresh.py --all                # ignore refresh intervals
     python scripts/kb_refresh.py --no-index           # fetch + version only (no embedding keys needed)
+    python scripts/kb_refresh.py --all --reindex      # also rebuild the chunks of unchanged pages (same ids)
 
 Schedule it daily (Windows Task Scheduler / cron / Azure Container Apps Job); each source is only
 re-checked when its refresh interval has passed. Admins can also trigger it from the app
@@ -26,6 +27,8 @@ def main() -> None:
     ap.add_argument("--source", nargs="*", help="source codes, e.g. S005")
     ap.add_argument("--all", action="store_true", help="refresh even if not due")
     ap.add_argument("--no-index", action="store_true", help="do not embed/index (no API keys needed)")
+    ap.add_argument("--reindex", action="store_true",
+                    help="rebuild the chunks of unchanged live pages too (after a change to how chunks are written)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     for h in logging.getLogger().handlers:  # custom events go to Application Insights, not the console
@@ -35,6 +38,7 @@ def main() -> None:
     try:
         totals = run_refresh(
             registry=Path(args.registry), codes=args.source, only_due=not args.all, index=not args.no_index,
+            reindex=args.reindex,
             on_outcome=lambda o: print(f"{o.source_code:5} {o.action:15} {o.detail:28} {o.url}", flush=True),
         )
         print("\nSummary:", dict(totals))

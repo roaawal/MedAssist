@@ -5,6 +5,7 @@
                                             │                          └─(blocked)─────────────────┤
                                             ├─(RA, General chat)→ handoff ───────────────────────┤
                                             ├─(RA possible, General)→ generate ──────────────────┤ (screening)
+                                            ├─(small talk: hi, thanks, bye)→ generate ───────────┤ (no search)
                                             └─→ cache ─┬─(hit)───────────────────────────────────┤
                                                        └─(miss)→ retrieve → generate ─────────────┴→ persist → END
 
@@ -25,7 +26,9 @@ import base64
 import json
 import logging
 import re
+import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from typing import Literal, TypedDict
 
@@ -41,11 +44,12 @@ from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, ROUTES, SEE_DOCTOR_PROMPT, TRIAGE_PROMPT,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, SEE_DOCTOR_PROMPT, SMALL_TALK, SMALL_TALK_PROMPT, TRIAGE_PROMPT,
+    TRIAGE_ROUTES,
 )
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
-from medassist.observability import run_config
+from medassist.observability import follow_up_config, run_config
 from medassist import colloquial
 from medassist import patient_intelligence as patient_intel
 from medassist.glossary_markup import TERMS_PROMPT, split_terms
@@ -138,8 +142,13 @@ def _load_memories(db, patient_id: int) -> tuple[list[str], dict]:
     """(long-term memory facts for the prompt, patient intelligence built from the wider memory window)."""
     s = get_settings()
     memory_rows = repo.recent_memories(db, patient_id, max(s.long_term_memory_items * 8, 120))
-    memories = [m.fact for m in memory_rows[:s.long_term_memory_items]]
+    memories = [ltm.describe(m.fact, m.category, m.created_at) for m in _prompt_memory_rows(db, patient_id)]
     return memories, patient_intel.build_patient_intelligence(memory_rows, repo.list_history(db, patient_id))
+
+
+def _prompt_memory_rows(db, patient_id: int) -> list:
+    """The current facts the model sees: allergies, medicines and diagnoses always, then the newest others."""
+    return repo.memories_for_prompt(db, patient_id, get_settings().long_term_memory_items, ltm.KEY_CATEGORIES)
 
 
 def load_context(state: ChatState) -> ChatState:
@@ -233,7 +242,7 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
         data = {}
 
     convo_text = " ".join([h["content"] for h in history if h["role"] == "user"] + [question])
-    decided_by = "model" if data.get("route") in ROUTES else "keyword_fallback"
+    decided_by = "model" if data.get("route") in TRIAGE_ROUTES else "keyword_fallback"
     route = data["route"] if decided_by == "model" else _keyword_route(convo_text)
     # No override of the model's "emergency" by the fixed word patterns: they miss much of what the model catches
     # (indirect self-harm, clot signs on a JAK inhibitor, infusion reactions...), so such an override would send
@@ -436,6 +445,9 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
         elif route == "see_doctor":
             extra = SEE_DOCTOR_PROMPT
             flags["see_doctor"] = True
+    if route == SMALL_TALK and not warning:
+        extra = SMALL_TALK_PROMPT
+        flags.pop("ra_followup_required", None)
 
     sources = [Source(**s) for s in state.get("sources", [])]
     profile = {k: v for k, v in (state.get("profile") or {}).items() if k not in ("name",)}
@@ -446,7 +458,8 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
             extra,
             response_language_instruction(state["language"]),
             "PATIENT PROFILE:\n" + json.dumps(profile, ensure_ascii=False, indent=1),
-            "LONG-TERM MEMORY (facts from earlier consultations):\n" + ltm.format_memories(state.get("memories", [])),
+            "LONG-TERM MEMORY (facts from earlier consultations, with the day each was noted; an old symptom may have "
+            "gone, so ask before treating it as current):\n" + ltm.format_memories(state.get("memories", [])),
             "PATIENT INTELLIGENCE (longitudinal observations; verify with the patient, never diagnose from patterns):\n"
             + patient_intel.format_patient_intelligence(state.get("patient_intelligence")),
             "PATIENT DOCUMENTS (extracted):\n" + ("\n".join(state.get("patient_docs", [])) or "(none)"),
@@ -523,10 +536,48 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
         )
     if state.get("cached"):
         return out  # the same question and answer were already distilled into memory the first time
+    if state.get("route") == SMALL_TALK:
+        return out  # "hi" or "thanks" holds nothing to remember: no memory model call
+    # The patient does not wait for this: the answer is shown while the memory model call runs in the background.
+    job = {k: state.get(k) for k in ("patient_id", "conversation_id", "question", "answer", "mode", "language",
+                                    "cache_key", "flags", "sources", "profile", "patient_docs")}
+    follow_up = follow_up_config(config, "memory_update")
+    if get_settings().memory_in_background:
+        with _background_lock:
+            _background_jobs[:] = [f for f in _background_jobs if not f.done()]
+            _background_jobs.append(_background_worker.submit(_remember, job, follow_up))
+    else:
+        _remember(job, follow_up)
+    return out
+
+
+# One worker: memory updates run one at a time, in the order the turns happened, so two turns never edit the same
+# patient's facts at once.
+_background_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="medassist-memory")
+_background_jobs: list[Future] = []
+_background_lock = threading.Lock()
+
+
+def wait_for_background(timeout: float | None = 60) -> None:
+    """Block until queued memory updates are done (tests, scripts and evals that read memory right after a turn)."""
+    with _background_lock:
+        jobs = list(_background_jobs)
+    for job in jobs:
+        job.result(timeout=timeout)
+
+
+def _remember(state: dict, config: dict) -> None:
+    """After a turn: distil and update the patient's long-term facts, then save the answer in the answer cache."""
     try:
-        facts = ltm.extract_facts(get_chat_model(temperature=0), state["question"], state["answer"], config=config)
-        if facts:
+        with session_scope() as db:
+            known_rows = [(m.id, ltm.describe(m.fact, m.category, m.created_at))
+                          for m in _prompt_memory_rows(db, state["patient_id"])]
+        facts, outdated = ltm.extract_facts(get_chat_model(temperature=0), state["question"], state["answer"],
+                                            config=config, known=[text for _, text in known_rows])
+        if facts or outdated:
             with session_scope() as db:
+                # Retire first, so a fact that is true again ("restarted methotrexate") can come back below.
+                repo.mark_memories_outdated(db, state["patient_id"], [known_rows[i][0] for i in outdated])
                 repo.add_memories(db, state["patient_id"], facts, state["conversation_id"])
     except Exception as exc:  # memory is best-effort; never fail the turn
         log.warning("Memory extraction failed: %s", exc)
@@ -541,7 +592,6 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
                                state["answer"], state.get("sources", []), state.get("flags", {}))
         except Exception as exc:  # the cache is best-effort; never fail the turn
             log.warning("Answer cache store failed: %s", exc)
-    return out
 
 
 def _after_triage(state: ChatState) -> str:
@@ -552,6 +602,8 @@ def _after_triage(state: ChatState) -> str:
         return "handoff"
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
+    if route == SMALL_TALK:
+        return "generate"  # a greeting or thanks: no search, no cached answer
     return "cache"
 
 

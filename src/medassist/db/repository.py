@@ -59,22 +59,62 @@ def add_history(s: Session, patient_id: int, category: str, description: str, so
 
 
 # ---------- Memory ----------
-def recent_memories(s: Session, patient_id: int, limit: int) -> list[PatientMemory]:
+def recent_memories(s: Session, patient_id: int, limit: int, outdated: bool = False) -> list[PatientMemory]:
+    """Newest first. Current facts by default; outdated=True gives the ones the patient said are no longer true."""
+    status = PatientMemory.outdated_at.is_not(None) if outdated else PatientMemory.outdated_at.is_(None)
     return list(
         s.scalars(
             select(PatientMemory)
-            .where(PatientMemory.patient_id == patient_id)
-            .order_by(PatientMemory.created_at.desc())
+            .where(PatientMemory.patient_id == patient_id, status)
+            .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
             .limit(limit)
         )
     )
 
 
+def memories_for_prompt(s: Session, patient_id: int, limit: int, key_categories: tuple[str, ...],
+                        key_limit: int = 30) -> list[PatientMemory]:
+    """Current facts for the model: every allergy / medicine / diagnosis (up to key_limit), however old, then the
+    newest other facts up to `limit`."""
+    key = list(s.scalars(
+        select(PatientMemory)
+        .where(PatientMemory.patient_id == patient_id, PatientMemory.outdated_at.is_(None),
+               PatientMemory.category.in_(key_categories))
+        .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
+        .limit(key_limit)
+    ))
+    others = list(s.scalars(
+        select(PatientMemory)
+        .where(PatientMemory.patient_id == patient_id, PatientMemory.outdated_at.is_(None),
+               PatientMemory.category.not_in(key_categories))
+        .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
+        .limit(limit)
+    ))
+    return key + others
+
+
+def mark_memories_outdated(s: Session, patient_id: int, memory_ids: list[int]) -> int:
+    """Retire facts the patient said are no longer true. Only this patient's own facts can be touched."""
+    from medassist.db.models import utcnow
+
+    rows = list(s.scalars(select(PatientMemory).where(
+        PatientMemory.patient_id == patient_id, PatientMemory.id.in_(memory_ids or [-1]),
+        PatientMemory.outdated_at.is_(None))))
+    for row in rows:
+        row.outdated_at = utcnow()
+    return len(rows)
+
+
 def add_memories(s: Session, patient_id: int, facts: list[dict], conversation_id: int | None) -> None:
-    existing = {m.fact.strip().lower() for m in recent_memories(s, patient_id, 500)}
+    current = {m.fact.strip().lower() for m in recent_memories(s, patient_id, 500)}
+    retired = {m.fact.strip().lower(): m for m in recent_memories(s, patient_id, 500, outdated=True)}
     for f in facts:
         text = (f.get("fact") or "").strip()
-        if text and text.lower() not in existing:
+        if not text or text.lower() in current:
+            continue
+        if text.lower() in retired:  # true again (e.g. restarted a medicine): bring the old fact back
+            retired[text.lower()].outdated_at = None
+        else:
             s.add(
                 PatientMemory(
                     patient_id=patient_id,
@@ -83,7 +123,7 @@ def add_memories(s: Session, patient_id: int, facts: list[dict], conversation_id
                     source_conversation_id=conversation_id,
                 )
             )
-            existing.add(text.lower())
+        current.add(text.lower())
 
 
 # ---------- Conversations ----------

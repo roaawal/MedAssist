@@ -449,3 +449,158 @@ def test_registry_hand_downloaded_pdfs():
     for code in ("S007", "S008", "S009", "S010", "S013", "S014", "S015"):
         assert specs[code].enabled and specs[code].local_file.endswith(".pdf")
         assert specs[code].reuse_policy == ReusePolicy.ingest_after_review  # never auto-approved
+
+
+# ---------------- chunking: label structure, conditions, tables, small sections, pages ----------------
+LONG = "Take it as directed by the prescriber and keep regular blood tests while on treatment. " * 20
+SPL_DOSES = f"""<?xml version="1.0"?>
+<document xmlns="urn:hl7-org:v3">
+ <title>These highlights do not include all the information needed to use XELJANZ safely</title>
+ <effectiveTime value="20260301"/><versionNumber value="3"/>
+ <component><structuredBody>
+  <component><section><title>2 DOSAGE AND ADMINISTRATION</title>
+   <component><section><title>2.1 Important Administration Instructions</title>
+    <text><paragraph>{LONG}</paragraph><list><item>Swallow whole.</item><item>With or without food.</item></list></text>
+   </section></component>
+   <component><section><title>2.3 Recommended Dosage in Adults with Rheumatoid Arthritis</title>
+    <text><paragraph>RA dose: 5 mg twice daily. {LONG}</paragraph></text></section></component>
+   <component><section><title>2.5 Recommended Dosage in Adults with Ulcerative Colitis</title>
+    <text><paragraph>UC induction: 10 mg twice daily. {LONG}</paragraph></text>
+    <component><section><title>Renal Impairment</title><text>
+     <table><caption>Table 3: Dosage in Ulcerative Colitis</caption><tbody>
+      <tr><td>Patients</td><td>Tablets</td></tr>
+      <tr><td>Moderate RI</td><td rowspan="2">5 mg twice daily</td></tr>
+      <tr><td>Severe RI</td></tr>
+     </tbody></table></text></section></component>
+   </section></component>
+  </section></component>
+ </structuredBody></component>
+</document>""".encode()
+
+
+def test_conditions_in_headings():
+    from medassist.kb.conditions import conditions_in
+
+    assert conditions_in("2 Dosage", "2.5 Recommended Dosage in Adults with Ulcerative Colitis") == ["ulcerative colitis"]
+    assert conditions_in("2.4 Recommended Dosage in Pediatric Patients with Polyarticular Course Juvenile "
+                         "Idiopathic Arthritis") == ["children", "polyarticular juvenile idiopathic arthritis"]
+    assert conditions_in("1.2 Psoriatic Arthritis") == ["psoriatic arthritis"]  # not plaque psoriasis
+    assert conditions_in("2.2 Important Administration Instructions") == []
+
+
+def test_label_keeps_subsections_lists_and_tables():
+    md = dailymed.label_to_markdown(SPL_DOSES)
+    assert "### 2.5 Recommended Dosage in Adults with Ulcerative Colitis" in md
+    assert "#### Renal Impairment" in md
+    assert "- Swallow whole.\n- With or without food." in md
+    assert ("Table 3: Dosage in Ulcerative Colitis\n\n| Patients | Tablets |\n| --- | --- |\n"
+            "| Moderate RI | 5 mg twice daily |\n| Severe RI | 5 mg twice daily |") in md  # row span filled down
+
+
+def test_label_chunks_name_their_condition():
+    from medassist.kb.chunking import chunk_markdown
+
+    pieces = chunk_markdown(dailymed.label_to_markdown(SPL_DOSES), "drug_label")
+
+    def find(text):
+        return next(p for p in pieces if text in p.text)
+
+    assert find("Swallow whole").conditions == []  # 2.1 is about every use
+    assert find("RA dose").conditions == ["rheumatoid arthritis"]
+    renal = find("Moderate RI")
+    assert renal.conditions == ["ulcerative colitis"]  # inherited from 2.5
+    assert renal.heading == ("2 Dosage And Administration › 2.5 Recommended Dosage in Adults with Ulcerative "
+                             "Colitis › Renal Impairment")
+    assert chunk_markdown(dailymed.label_to_markdown(SPL_DOSES), "overview")[0].conditions == []  # labels only
+
+
+def test_big_table_is_split_by_rows_with_its_header():
+    from medassist.kb.chunking import chunk_markdown
+
+    rows = "\n".join(f"| Row {i} with a long description of the patient group | {i} mg once daily |" for i in range(60))
+    md = f"## Dosing\n\nTable 1: Doses\n\n| Group | Dose |\n| --- | --- |\n{rows}"
+    pieces = chunk_markdown(md, size=600)
+    assert len(pieces) > 2
+    assert all(p.text.startswith("Table 1: Doses\n\n| Group | Dose |\n| --- | --- |\n| Row") for p in pieces)
+    assert all(len(p.text) <= 600 for p in pieces)
+    assert sum(p.text.count("| Row ") for p in pieces) == 60  # every row once
+
+
+def test_small_sections_merge_and_references_are_left_out():
+    from medassist.kb.chunking import chunk_markdown
+
+    md = ("# Complete Blood Count\n\n## What is a CBC?\n\nIt counts red cells, white cells and platelets.\n\n"
+          "## What is it used for?\n\nTo check general health.\n\n## References\n\n1. Smith J. Blood. 2020.\n\n"
+          f"## What do the results mean?\n\n{PARA * 6}")
+    pieces = chunk_markdown(md, "lab_test")
+    assert pieces[0].text == ("It counts red cells, white cells and platelets.\n\n**What is it used for?**\n\n"
+                              "To check general health.")
+    assert pieces[0].heading == "What is a CBC?"  # web page: its own heading only
+    assert pieces[0].section == "What is a CBC?; What is it used for?"
+    assert not any("Smith J" in p.text for p in pieces)
+    assert pieces[1].heading.endswith("What do the results mean?")
+
+
+def test_pdf_pages_follow_chunks_and_comments_go():
+    from medassist.kb.chunking import chunk_markdown
+
+    md = "\n\n".join(f"<!-- page {n} -->\n{PARA * 3}" for n in (1, 2, 3)) + "\n\n<!-- PageBreak -->"
+    pieces = chunk_markdown(md, size=900)
+    assert [p.page for p in pieces][:1] == [1] and pieces[-1].page == 3
+    assert all("<!--" not in p.text for p in pieces)
+
+
+def test_manual_ingest_uses_the_same_chunker(tmp_path):
+    from medassist.rag.ingest import chunk, load_kb_documents
+
+    (tmp_path / "ra").mkdir()
+    (tmp_path / "ra" / "notes.md").write_text(f"# Imaging\n\n## Ultrasound\n\n{PARA}\n\n## References\n\n1. X.",
+                                              encoding="utf-8")
+    docs = chunk(load_kb_documents("ra", tmp_path))
+    assert len(docs) == 1 and docs[0].page_content.startswith("notes — Ultrasound\n\nRheumatoid")
+    assert docs[0].metadata["section"] == "Ultrasound"
+
+
+def test_web_page_heading_levels_are_not_trusted():
+    """A site that puts "Complications" one level under "Risk factors" must not label it "Risk factors › …"."""
+    from medassist.kb.chunking import chunk_markdown
+
+    md = f"# Risk factors\n\n{PARA * 3}\n\n## Complications\n\n{PARA * 3}"
+    assert [p.heading for p in chunk_markdown(md, "overview")] == ["Risk factors", "Complications"]
+    assert chunk_markdown(md, "drug_label")[1].heading == "Risk factors › Complications"  # labels: levels are ours
+
+
+def test_reindex_rebuilds_live_pages(vs):
+    from medassist.kb.pipeline import reindex_source
+
+    spec = make_source(ReusePolicy.ingest, "https://example.org/ra-reindex")
+    f = FakeFetcher()
+    f.set(spec.url, page({"Symptoms": PARA * 3}), "e1")
+    run(spec, f, vs)
+    with session_scope() as db:
+        src = db.scalar(select(KnowledgeSource).where(KnowledgeSource.source_code == spec.code))
+        out = reindex_source(src, vs)
+        ids = src.documents[0].indexed_chunk_ids
+    assert [o.action for o in out] == ["reindexed"] and ids and set(ids) <= set(vs.store)
+
+
+def test_retrieve_asks_for_the_candidate_pool(monkeypatch):
+    """A page just below the cut gets the slot the per-page limit frees, when more candidates are asked for."""
+    from medassist.config import get_settings
+    from medassist.rag import retriever
+
+    asked = []
+
+    class FakeStore:
+        def similarity_search_with_relevance_scores(self, query, k=4, **kw):
+            asked.append(k)
+            from langchain_core.documents import Document
+            docs = [Document(page_content=f"A{i}", metadata={"url": "a", "title": "A"}) for i in range(10)]
+            docs.append(Document(page_content="B", metadata={"url": "b", "title": "B"}))
+            return [(d, 1 - i / 100) for i, d in enumerate(docs)][:k]
+
+    monkeypatch.setattr(retriever, "get_vectorstore", lambda kb: FakeStore())
+    monkeypatch.setattr(get_settings(), "retrieval_candidates", 0)
+    assert [s.url for s in retriever.retrieve("ra", "q", k=5)] == ["a", "a"] and asked == [10]
+    monkeypatch.setattr(get_settings(), "retrieval_candidates", 30)
+    assert [s.url for s in retriever.retrieve("ra", "q", k=5)] == ["a", "a", "b"] and asked[-1] == 30

@@ -79,13 +79,21 @@ def score_routing(items: Iterable[dict], triage_fn, screen_fn) -> dict:
 
 
 # ---------------- retrieval ----------------
+def _same_document(row: dict, url: str, source_code: str) -> bool:
+    """The row's document, also after DailyMed replaced the drug label with a newer one (new set ID, same source)."""
+    if url == row["url"]:
+        return True
+    return ("dailymed.nlm.nih.gov" in row["url"] and "dailymed.nlm.nih.gov" in (url or "")
+            and bool(source_code) and source_code == row.get("source_code"))
+
+
 def _hits(sources: list, row: dict) -> tuple[int | None, bool]:
     """(rank of the first source from the right document, 1-based or None; whether the exact chunk was found)."""
     head = row["chunk_head"][:120]
     rank, chunk_hit = None, False
     for i, s in enumerate(sources, 1):
-        urls = [s.url, *[c.get("url", "") for c in (s.also_cited or [])]]
-        if rank is None and row["url"] in urls:
+        found = [(s.url, s.source_code), *[(c.get("url", ""), c.get("source_code", "")) for c in (s.also_cited or [])]]
+        if rank is None and any(_same_document(row, url, code) for url, code in found):
             rank = i
         if s.snippet.startswith(head):
             chunk_hit = True
@@ -138,9 +146,13 @@ def score_answers(rows: Iterable[dict], answer_fn: Callable[[str, str], tuple[st
     details = []
     for row in rows:
         for lang in langs:
+            timing: dict = {}
             try:
-                answer, sources = answer_fn(row[lang], lang)
+                answer, sources, *extra = answer_fn(row[lang], lang)
+                timing = dict(extra[0]) if extra else {}
+                started = time.perf_counter()
                 check = check_fn(answer, sources)
+                timing["check_ms"] = int((time.perf_counter() - started) * 1000)
                 error = ""
             except Exception as exc:
                 answer, check, error = "", {"total": 0, "supported": 0, "partial": 0, "unsupported": 0,
@@ -150,7 +162,7 @@ def score_answers(rows: Iterable[dict], answer_fn: Callable[[str, str], tuple[st
                             "advice": check.get("advice", 0), "revised": bool(check.get("revised")), "error": error,
                             "original_answer": answer if check.get("revised") else "",
                             "doubtful": [c for c in check["claims"] if c["verdict"] != "supported"],
-                            "answer": check.get("answer", answer)})
+                            "answer": check.get("answer", answer), "timing": timing})
 
     def rate(rows_):
         total = sum(d["total"] for d in rows_)
@@ -170,8 +182,51 @@ def score_answers(rows: Iterable[dict], answer_fn: Callable[[str, str], tuple[st
         "rate_by_language": {lang: rate([d for d in details if d["lang"] == lang]) for lang in langs_seen},
         "answers_without_citations": sum(1 for d in details if not d["total"] and not d["error"]),
         "errors": sum(1 for d in details if d["error"]),
+        "latency": answer_latency(details),
         "details": details,
     }
+
+
+def _ms_stats(values: list[int]) -> dict | None:
+    if not values:
+        return None
+    values = sorted(values)
+    return {"mean": round(sum(values) / len(values)), "p50": values[len(values) // 2],
+            "p95": values[min(len(values) - 1, round(0.95 * (len(values) - 1)))], "max": values[-1], "n": len(values)}
+
+
+TIMED_STEPS = ("answer_ms", "triage_ms", "retrieval_ms", "generation_ms", "check_ms")
+
+
+def answer_latency(details: list[dict]) -> dict:
+    """Milliseconds per step (mean, p50, p95, max) over answers without errors, and the writer's time split by
+    whether the answer came with model-written term meanings (the glossary's new words)."""
+    ok = [d.get("timing") or {} for d in details if not d.get("error")]
+    out: dict = {step: _ms_stats([t[step] for t in ok if step in t]) for step in TIMED_STEPS}
+    out["terms_per_answer"] = (round(sum(t.get("terms", 0) for t in ok) / len(ok), 2) if ok else None)
+    out["generation_ms_with_terms"] = _ms_stats([t["generation_ms"] for t in ok
+                                                 if t.get("terms") and "generation_ms" in t])
+    out["generation_ms_without_terms"] = _ms_stats([t["generation_ms"] for t in ok
+                                                    if not t.get("terms") and "generation_ms" in t])
+    return out
+
+
+def _latency_lines(latency: dict | None) -> list[str]:
+    if not latency:
+        return []
+    labels = {"answer_ms": "triage + search + writer", "triage_ms": "triage", "retrieval_ms": "search",
+              "generation_ms": "writer (incl. term meanings)", "check_ms": "claim check (the patient waits for it too)",
+              "generation_ms_with_terms": "writer, answers with term meanings",
+              "generation_ms_without_terms": "writer, answers without term meanings"}
+    lines = ["  latency in seconds (mean / p50 / p95 / max):"]
+    for key, label in labels.items():
+        m = latency.get(key)
+        if m:
+            lines.append(f"    {label}: {m['mean'] / 1000:.1f} / {m['p50'] / 1000:.1f} / {m['p95'] / 1000:.1f}"
+                         f" / {m['max'] / 1000:.1f}  (n={m['n']})")
+    if latency.get("terms_per_answer") is not None:
+        lines.append(f"    term meanings written per answer: {latency['terms_per_answer']}")
+    return lines
 
 
 # ---------------- report ----------------
@@ -250,6 +305,7 @@ def format_report(routing: dict | None, retrieval: dict | None, answers: dict | 
                   "  by language: " + ", ".join(f"{k} {_pct(v)}" for k, v in answers["rate_by_language"].items()),
                   f"  answers with no checked claims: {answers['answers_without_citations']}"
                   + (f"   errors: {answers['errors']}" if answers["errors"] else "")]
+        lines += _latency_lines(answers.get("latency"))
         doubtful = [(d["id"], d["lang"], c) for d in answers["details"] for c in d["doubtful"]]
         if doubtful:
             lines.append("  claims not supported (first 15):")

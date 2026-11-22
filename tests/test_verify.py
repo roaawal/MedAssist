@@ -127,6 +127,20 @@ def test_eval_scores_claims_by_language_and_reports_against_the_target():
     assert "ANSWERS (claim check)" in report and "FAIL  Cited claims supported by their source: 50%" in report
 
 
+def test_eval_reports_latency_split_by_term_meanings():
+    rows = [{"id": "Q1", "en": "q", "ar": "س", "ar_eg": "س"}]
+    timings = {"en": {"answer_ms": 3000, "generation_ms": 2000, "terms": 2},
+               "ar": {"answer_ms": 5000, "generation_ms": 4000, "terms": 0},
+               "ar_eg": {"answer_ms": 4000, "generation_ms": 3000, "terms": 1}}
+    check = lambda answer, sources: {"total": 0, "supported": 0, "partial": 0, "unsupported": 0, "claims": []}  # noqa: E731
+    out = score_answers(rows, lambda q, lang: ("x", [], timings[lang]), check)
+    lat = out["latency"]
+    assert lat["answer_ms"]["mean"] == 4000 and lat["answer_ms"]["max"] == 5000
+    assert lat["generation_ms_with_terms"]["mean"] == 2500 and lat["generation_ms_without_terms"]["n"] == 1
+    assert lat["terms_per_answer"] == 1.0 and lat["check_ms"]["n"] == 3
+    assert "triage + search + writer: 4.0" in format_report(None, None, out)
+
+
 def test_langfuse_mask_removes_text_but_keeps_structure():
     data = {"messages": [{"role": "user", "content": "my CRP is 18"}], "tokens": 42, "ok": True, "empty": ""}
     assert observability.redact(data=data) == {
@@ -243,3 +257,18 @@ def test_abbreviations_do_not_end_a_sentence():
     answer = "It does not prevent relapse of P. vivax malaria [1]. Use e.g. folic acid with it [2]."
     assert [c.text for c in verify.split_claims(answer)] == [
         "It does not prevent relapse of P. vivax malaria.", "Use e.g. folic acid with it."]
+
+
+def test_cited_numbers_reads_every_citation_style():
+    assert verify.cited_numbers("A [1]. B [2, 3]. C [4][5]. D [6، 7].") == {1, 2, 3, 4, 5, 6, 7}
+    assert verify.cited_numbers("Hello! How can I help?") == set()
+
+
+def test_sources_box_lists_only_cited_sources_with_their_numbers():
+    from medassist.ui import cited_sources
+
+    sources = [{"title": f"S{i}"} for i in range(1, 6)]
+    assert [n for n, _ in cited_sources(sources, "Rest helps [1]. Fluids too [3].")] == [1, 3]
+    assert cited_sources(sources, "Hello! How can I help?") == []  # a greeting: no Sources box
+    assert cited_sources(sources, "Out of range [9].") == []
+    assert len(cited_sources(sources, None)) == 5

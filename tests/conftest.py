@@ -19,3 +19,6 @@ os.environ["AZURE_OPENAI_API_KEY"] = ""
 # The claim check adds a model call after every answer; graph tests that script the model's replies turn it on
 # themselves (tests/test_verify.py).
 os.environ["CLAIM_CHECK_ENABLED"] = "false"
+# Memory updates run in the same thread in tests, so a test can read them right after run_chat (test_memory.py
+# covers the background worker).
+os.environ["MEMORY_IN_BACKGROUND"] = "false"

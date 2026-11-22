@@ -23,11 +23,19 @@ from dataclasses import asdict, dataclass
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from medassist.rag.retriever import SNIPPET_CHARS
+
 log = logging.getLogger(__name__)
 
 VERDICTS = ("supported", "partial", "unsupported", "advice")
 
 _CITE = re.compile(r"\[(\d{1,2}(?:\s*[,،]\s*\d{1,2})*)\]")
+
+
+def cited_numbers(answer: str) -> set[int]:
+    """The source numbers an answer cites: "[1]", "[2, 3]" and "[1][4]" give {1, 2, 3, 4}."""
+    return {int(n) for group in _CITE.findall(answer or "") for n in re.split(r"\s*[,،]\s*", group)}
+
 # Not after abbreviations: "P. vivax", "e.g. methotrexate", "Dr. Smith", "vs. placebo".
 _SENTENCE_END = re.compile(r"(?<=[.!?؟])(?<!\b[A-Z]\.)(?<!e\.g\.)(?<!i\.e\.)(?<!Dr\.)(?<!vs\.)\s+")
 # A line that only lists sources ("Sources: [1], [2]", "المصادر: [1]") is not a claim.
@@ -121,7 +129,7 @@ formatting and the citations exactly as they are. Return ONLY the corrected answ
 """
 
 
-def revise(answer: str, check: dict, sources: list, model, config=None, max_chars: int = 1500) -> str:
+def revise(answer: str, check: dict, sources: list, model, config=None, max_chars: int = SNIPPET_CHARS) -> str:
     """One correction pass over the sentences `check` found doubtful. Returns the corrected answer."""
     doubtful = [c for c in check["claims"] if c["verdict"] in ("partial", "unsupported")]
     problems = "\n".join(f"- \"{c['text']}\" (cites {', '.join(map(str, c['cites']))}; {c['verdict']}: {c['reason']})"
@@ -158,7 +166,7 @@ def check_and_revise(answer: str, sources: list, model=None, config=None, *, rev
     return first
 
 
-def check_claims(answer: str, sources: list, model=None, config=None, max_chars: int = 1500) -> dict:
+def check_claims(answer: str, sources: list, model=None, config=None, max_chars: int = SNIPPET_CHARS) -> dict:
     """Check every cited claim. `sources` are retriever Sources (or dicts with title/snippet), numbered from 1
     exactly as they were given to the answer writer. Returns the counts and the per-claim verdicts."""
     claims = split_claims(answer)
