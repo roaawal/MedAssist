@@ -43,3 +43,9 @@ kaggle_model_b_short_v3/
 kaggle_model_b_short_v4/
 data/finetuning/chat_batches/
 data/finetuning/model_b_*.jsonl
+
+# Still being tested; kept out of version control for now
+ft_code.zip
+src/medassist/finetune/embed_train.py
+scripts/ft_train_embeddings.py
+tests/test_embed_train.py
