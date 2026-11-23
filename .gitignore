@@ -49,3 +49,4 @@ ft_code.zip
 src/medassist/finetune/embed_train.py
 scripts/ft_train_embeddings.py
 tests/test_embed_train.py
+docs/

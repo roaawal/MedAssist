@@ -6,8 +6,7 @@
                                             ├─(RA, General chat)→ handoff ───────────────────────┤
                                             ├─(RA possible, General)→ generate ──────────────────┤ (screening)
                                             ├─(small talk: hi, thanks, bye)→ generate ───────────┤ (no search)
-                                            └─→ cache ─┬─(hit)───────────────────────────────────┤
-                                                       └─(miss)→ retrieve → generate ─────────────┴→ persist → END
+                                            └─→ retrieve → generate ─────────────────────────────┴→ persist → END
 
 `generate` is always followed by `verify`, which checks each cited sentence against its source (verify.py).
 
@@ -37,7 +36,6 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 
-from medassist import answer_cache
 from medassist import memory as ltm
 from medassist.config import get_settings
 from medassist.db import repository as repo
@@ -90,10 +88,8 @@ class ChatState(TypedDict, total=False):
     sources: list[dict]
     answer: str
     flags: dict
-    cache_key: dict  # set when this turn's answer may be saved in the answer cache
     user_flags: dict  # saved with the patient's message: what they typed and what they attached (for display)
     user_message_id: int
-    cached: bool     # this turn's answer came from the cache
 
 
 # ---------------- nodes ----------------
@@ -260,28 +256,26 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
             "handoff_summary": str(data.get("summary") or "").strip(), "route_decided_by": decided_by}
 
 
+# No follow-up question here: the handoff often comes right after the patient answered the screening questions,
+# and the RA chat asks its own questions once it opens.
 HANDOFF_MESSAGES = {
     "en": (
         "Based on what you've shared, continuing in the **Rheumatoid Arthritis Specialist chat** may be useful. "
         "Your symptoms alone do not confirm rheumatoid arthritis, and this handoff is not a diagnosis.\n\n"
         "There you can review RA-related questions, mark painful or swollen joints, and share relevant test "
-        "results or written imaging reports. You can also continue here if you prefer general information.\n\n"
-        "**To guide the next step:** Which joints are currently most troublesome, and how long does morning "
-        "stiffness usually last?"
+        "results or written imaging reports. You can also continue here if you prefer general information."
     ),
     "ar": (
         "بناءً على المعلومات اللي شاركتها، ممكن يكون من المفيد استكمال المتابعة في **محادثة أخصائي الروماتيزم**. "
         "الأعراض وحدها لا تؤكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
         "هناك يمكنك مناقشة أسئلة الروماتيزم، وتحديد المفاصل المؤلمة أو المتورمة، ومشاركة نتائج التحاليل "
-        "أو تقارير الأشعة المكتوبة. ويمكنك أيضًا متابعة الأسئلة العامة هنا إذا كان ده أنسب لك.\n\n"
-        "**علشان نحدد الخطوة الجاية:** أنهي مفاصل مضايقاك حالياً؟ وبيستمر تيبس الصباح قد إيه؟"
+        "أو تقارير الأشعة المكتوبة. ويمكنك أيضًا متابعة الأسئلة العامة هنا إذا كان ده أنسب لك."
     ),
     "ar-eg": (
         "بناءً على اللي شاركته، ممكن يكون مفيد تكمّل في **محادثة أخصائي الروماتيزم**. "
         "الأعراض لوحدها مش بتأكد الإصابة بالروماتويد، والتحويل ده مش تشخيص.\n\n"
         "هناك تقدر تناقش أسئلة الروماتيزم، وتحدد المفاصل اللي بتوجعك أو وارمة، وترفع نتائج التحاليل "
-        "أو تقارير الأشعة المكتوبة. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك.\n\n"
-        "**علشان نحدد الخطوة الجاية:** أنهي مفاصل مضايقاك حالياً؟ وبيستمر تيبس الصباح قد إيه؟"
+        "أو تقارير الأشعة المكتوبة. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك."
     ),
 }
 
@@ -292,7 +286,7 @@ def handoff(state: ChatState) -> ChatState:
         "answer": HANDOFF_MESSAGES.get(state["language"], HANDOFF_MESSAGES["en"]),
         "sources": [],
         "flags": {"route": "ra", "suggest_specialist": "ra", "ra_cues": state.get("ra_cues", []),
-                  "handoff_summary": state.get("handoff_summary", "")},
+                  "handoff_summary": state.get("handoff_summary", ""), "language": state["language"]},
     }
 
 
@@ -329,39 +323,6 @@ def retrieve_node(state: ChatState) -> ChatState:
     if state["mode"] == "ra":
         out["flags"] = {**(state.get("flags") or {}), "further_reading": _further_reading()}
     return out
-
-
-def _cache_context(state: ChatState, memories: list[str], intelligence: dict) -> str:
-    return answer_cache.context_hash(state["mode"], state["language"], state.get("profile") or {},
-                                     state.get("patient_docs") or [], memories, intelligence)
-
-
-def cache_lookup(state: ChatState) -> ChatState:
-    """Reuse this patient's earlier answer to the same or a very similar question (answer_cache.py)."""
-    s = get_settings()
-    route = state.get("route", "")
-    if (not s.answer_cache_enabled or state.get("images") or state.get("emergency_unresolved")
-            or route not in answer_cache.CACHEABLE_ROUTES.get(state["mode"], set())
-            or _needs_fresh_web_evidence(state.get("question", ""))):
-        return {}
-    ctx = _cache_context(state, state.get("memories") or [], state.get("patient_intelligence") or {})
-    try:
-        hit, key = answer_cache.lookup(state["patient_id"], state["mode"], state["language"],
-                                       state.get("search_query") or state["question"], ctx)
-    except Exception as exc:
-        log.warning("Answer cache lookup failed: %s", exc)
-        return {}
-    if hit is None:
-        return {"cache_key": key}
-    log.info("answer_cache_hit mode=%s similarity=%.3f", state["mode"], hit["similarity"])
-    flags = {**hit["flags"], "cached": {"similarity": hit["similarity"]}}
-    if state["mode"] == "general":  # this turn's routing, so RA cues keep adding up across the conversation
-        flags.update(route=route, ra_cues=state.get("ra_cues", []))
-    return {"cached": True, "answer": hit["answer"], "sources": hit["sources"], "flags": flags}
-
-
-def _after_cache(state: ChatState) -> str:
-    return "persist" if state.get("cached") else "retrieve"
 
 
 def _glossary_block(text: str, lang: str, limit: int = 6) -> str:
@@ -534,13 +495,10 @@ def persist(state: ChatState, config: RunnableConfig) -> ChatState:
             db, state["conversation_id"], "assistant", state["answer"],
             language=state["language"], citations=state.get("sources", []), flags=state.get("flags", {}),
         )
-    if state.get("cached"):
-        return out  # the same question and answer were already distilled into memory the first time
     if state.get("route") == SMALL_TALK:
         return out  # "hi" or "thanks" holds nothing to remember: no memory model call
     # The patient does not wait for this: the answer is shown while the memory model call runs in the background.
-    job = {k: state.get(k) for k in ("patient_id", "conversation_id", "question", "answer", "mode", "language",
-                                    "cache_key", "flags", "sources", "profile", "patient_docs")}
+    job = {k: state.get(k) for k in ("patient_id", "conversation_id", "question", "answer")}
     follow_up = follow_up_config(config, "memory_update")
     if get_settings().memory_in_background:
         with _background_lock:
@@ -567,7 +525,7 @@ def wait_for_background(timeout: float | None = 60) -> None:
 
 
 def _remember(state: dict, config: dict) -> None:
-    """After a turn: distil and update the patient's long-term facts, then save the answer in the answer cache."""
+    """After a turn: distil and update the patient's long-term facts."""
     try:
         with session_scope() as db:
             known_rows = [(m.id, ltm.describe(m.fact, m.category, m.created_at))
@@ -581,17 +539,6 @@ def _remember(state: dict, config: dict) -> None:
                 repo.add_memories(db, state["patient_id"], facts, state["conversation_id"])
     except Exception as exc:  # memory is best-effort; never fail the turn
         log.warning("Memory extraction failed: %s", exc)
-    if state.get("cache_key") and not (state.get("flags") or {}).get("emergency"):
-        try:
-            # Saved under the memory as it is now, after this turn's own facts were added: a later fact from any
-            # chat ("I'm pregnant") changes the memory, so this answer is not reused once it may no longer fit.
-            with session_scope() as db:
-                memories, intelligence = _load_memories(db, state["patient_id"])
-            key = {**state["cache_key"], "context_hash": _cache_context(state, memories, intelligence)}
-            answer_cache.store(state["patient_id"], state["mode"], state["language"], key,
-                               state["answer"], state.get("sources", []), state.get("flags", {}))
-        except Exception as exc:  # the cache is best-effort; never fail the turn
-            log.warning("Answer cache store failed: %s", exc)
 
 
 def _after_triage(state: ChatState) -> str:
@@ -603,8 +550,8 @@ def _after_triage(state: ChatState) -> str:
     if state["mode"] == "general" and route == "ra_possible":
         return "generate"  # screening questions only: no knowledge-base or web search
     if route == SMALL_TALK:
-        return "generate"  # a greeting or thanks: no search, no cached answer
-    return "cache"
+        return "generate"  # a greeting or thanks: no search
+    return "retrieve"
 
 
 def _after_emergency(state: ChatState) -> str:
@@ -624,7 +571,6 @@ def build_graph():
     g.add_node("load_context", load_context)
     g.add_node("triage", triage)
     g.add_node("handoff", handoff)
-    g.add_node("cache", cache_lookup)
     g.add_node("retrieve", retrieve_node)
     g.add_node("generate", generate)
     g.add_node("verify", verify_node)
@@ -636,8 +582,7 @@ def build_graph():
                             {"persist": "persist", "generate": "generate", "retrieve": "retrieve"})
     g.add_edge("load_context", "triage")
     g.add_conditional_edges("triage", _after_triage, {
-        "emergency": "emergency", "handoff": "handoff", "generate": "generate", "cache": "cache"})
-    g.add_conditional_edges("cache", _after_cache, {"persist": "persist", "retrieve": "retrieve"})
+        "emergency": "emergency", "handoff": "handoff", "generate": "generate", "retrieve": "retrieve"})
     g.add_edge("handoff", "persist")
     g.add_edge("retrieve", "generate")
     g.add_edge("generate", "verify")
@@ -662,9 +607,12 @@ HANDOFF_NO_SUMMARY = {"en": "you asked about joint symptoms or rheumatoid arthri
                       "ar": "سألت عن أعراض في المفاصل أو عن الروماتويد."}
 
 
-def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en") -> int:
-    """Start an RA conversation that opens with what the patient already said in the General chat."""
-    lang = "ar" if (detect_language(summary) if summary else ui_lang).startswith("ar") else "en"
+def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en", language: str | None = None) -> int:
+    """Start an RA conversation that opens with what the patient already said in the General chat.
+
+    It opens in the language the patient wrote in (`language`, saved with the handoff). Handoffs saved before that
+    fall back to the summary's language, then to the interface language."""
+    lang = "ar" if (language or (detect_language(summary) if summary else ui_lang)).startswith("ar") else "en"
     title = {"en": "From the General chat", "ar": "من المحادثة العامة"}[lang]
     intro = HANDOFF_INTRO[lang].format(summary=summary or HANDOFF_NO_SUMMARY[lang])
     with session_scope() as db:

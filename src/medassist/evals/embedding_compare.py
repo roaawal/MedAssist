@@ -19,7 +19,7 @@ from pathlib import Path
 
 LANGS = ("en", "ar", "ar_eg")
 TOP_K = 5
-SAME_FACT = 0.90  # = settings.retrieval_dedup_threshold, the app's fold rule
+SAME_FACT = 0.90  # embedding cosine above which two chunks count as the same fact
 
 
 def read_jsonl(path: Path) -> list[dict]:

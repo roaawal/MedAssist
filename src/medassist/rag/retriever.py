@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import hashlib
 import logging
-import math
 import re
-from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
@@ -110,43 +107,6 @@ def lexical_similar(sources: list[Source], threshold: float = LEXICAL_DUP_THRESH
     return sim
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
-    return dot / (na * nb) if na and nb else 0.0
-
-
-_EMBED_CACHE: OrderedDict[str, list[float]] = OrderedDict()
-_EMBED_CACHE_MAX = 5000
-
-
-def _embed_snippets(texts: list[str]) -> list[list[float]]:
-    """Embeds chunk texts, caching by content hash (the same KB chunks come back again and again)."""
-    from medassist.llm import get_embeddings
-
-    keys = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
-    missing = list(dict.fromkeys(k for k in keys if k not in _EMBED_CACHE))
-    if missing:
-        by_key = dict(zip(keys, texts))
-        for key, vec in zip(missing, get_embeddings().embed_documents([by_key[m] for m in missing])):
-            _EMBED_CACHE[key] = vec
-            if len(_EMBED_CACHE) > _EMBED_CACHE_MAX:
-                _EMBED_CACHE.popitem(last=False)
-    for key in keys:
-        _EMBED_CACHE.move_to_end(key)
-    return [_EMBED_CACHE[key] for key in keys]
-
-
-def semantic_similar(sources: list[Source], threshold: float) -> SimilarFn:
-    """Meaning-level comparison with the same embeddings model as the index; word overlap if that fails."""
-    try:
-        vecs = _embed_snippets([s.snippet for s in sources])
-    except Exception as exc:
-        log.warning("Duplicate check falling back to word overlap: %s", exc)
-        return lexical_similar(sources)
-    return lambda i, j: _cosine(vecs[i], vecs[j]) >= threshold
-
-
 def _to_source(d) -> Source:
     m = d.metadata
     return Source(
@@ -164,7 +124,7 @@ def retrieve(kb: KB, query: str, k: int = 5) -> list[Source]:
     try:
         pairs = vs.similarity_search_with_relevance_scores(query, k=max(s.retrieval_candidates or k * 2, k))
         cands = [(_to_source(d), score) for d, score in pairs]
-        similar = semantic_similar([c for c, _ in cands], s.retrieval_dedup_threshold) if s.retrieval_dedup else None
+        similar = lexical_similar([c for c, _ in cands]) if s.retrieval_dedup else None
         return rerank(cands, k, similar)
     except NotImplementedError:
         pass

@@ -160,8 +160,9 @@ Joint symptoms clearly explained by an injury, overuse, or one large joint after
 search_query: one standalone ENGLISH search query for a medical knowledge base, using the conversation for
 missing context.
 
-summary: for "ra" or "ra_possible" only, one or two sentences in the patient's own language describing the joint
-symptoms and test results they reported. No diagnosis. Otherwise "".
+summary: for "ra" or "ra_possible" only, one or two sentences describing the joint symptoms and test results the
+patient reported, written in the same language as the patient's LATEST message (English if they wrote in English,
+even when these instructions show Arabic examples). No diagnosis. Otherwise "".
 """
 
 MODEL_B_PROMPT = """\

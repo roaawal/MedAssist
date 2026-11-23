@@ -67,6 +67,7 @@ def test_ra_symptoms_hand_off_without_answering_or_searching(monkeypatch, patien
     assert out["sources"] == []
     assert out["flags"]["suggest_specialist"] == "ra"
     assert out["flags"]["handoff_summary"].startswith("Stiff, swollen fingers")
+    assert out["flags"]["language"] == "en"
     with session_scope() as db:
         assert [m.role for m in repo.recent_messages(db, cid, 10)] == ["user", "assistant"]
         assert repo.recent_memories(db, pid, 10)[0].category == "symptom"
@@ -247,6 +248,28 @@ def test_handoff_opens_an_ra_conversation_with_the_summary(patient):
     arabic_id = chat.open_ra_conversation(pid, "", "ar")
     with session_scope() as db:
         assert "الروماتويد" in repo.recent_messages(db, arabic_id, 5)[0].content
+
+
+def test_handoff_message_does_not_ask_again_what_the_patient_just_answered():
+    """The handoff often follows the patient's answers to the screening questions; it must not repeat them."""
+    for text in chat.HANDOFF_MESSAGES.values():
+        assert "morning stiffness usually last" not in text and "تيبس الصباح" not in text
+        assert not text.rstrip().endswith(("?", "؟"))
+
+
+@pytest.mark.parametrize("language,expected", [("en", "Carried over from your General chat"),
+                                               ("ar-eg", "منقول من المحادثة العامة"),
+                                               ("ar", "منقول من المحادثة العامة")])
+def test_ra_chat_opens_in_the_patients_language_even_if_the_summary_is_not(patient, language, expected):
+    """The patient wrote in English but the model wrote the summary in Arabic (and the other way round): the RA chat
+    still opens in the patient's language."""
+    pid, _, _ = patient
+    summary = ("ألم وتورم في مفاصل الأصابع في كلتا اليدين" if language == "en"
+               else "Swollen finger joints on both hands")
+    new_id = chat.open_ra_conversation(pid, summary, "en", language=language)
+    with session_scope() as db:
+        first = repo.recent_messages(db, new_id, 5)[0]
+        assert expected in first.content and first.language == ("en" if language == "en" else "ar")
 
 
 def test_documents_reach_only_the_ra_chat(patient):

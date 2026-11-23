@@ -95,25 +95,16 @@ def prepare_upload(data: bytes, filename: str, content_type: str) -> tuple[bytes
     return out.getvalue(), info
 
 
-def extract_text(data: bytes, content_type: str, meta: dict | None = None, fields: list | None = None) -> str:
-    """Best available text.
-
-    `meta`   ← engine/page/table counts (safe for telemetry).
-    `fields` ← key-value pairs when DOCINTEL_KEY_VALUE_PAIRS=true. These can contain patient details, so they are
-               kept apart from `meta` and stored only in the patient's document record, never in telemetry.
-    """
-    from medassist.config import get_settings
+def extract_text(data: bytes, content_type: str, meta: dict | None = None) -> str:
+    """Best available text. `meta` ← engine/page/table counts (safe for telemetry)."""
     from medassist.documents import docintel
 
     meta = meta if meta is not None else {}
     if docintel.is_enabled() and docintel.supports(content_type):
         try:
-            want_pairs = get_settings().docintel_key_value_pairs
-            res = docintel.analyze(data, key_value_pairs=want_pairs)
+            res = docintel.analyze(data)
             meta.update(engine="azure_document_intelligence", pages=res.pages, tables=res.tables,
-                        languages=res.languages, key_value_pairs=want_pairs, fields_found=len(res.key_value_pairs))
-            if fields is not None:
-                fields.extend(res.key_value_pairs)
+                        languages=res.languages)
             return res.markdown
         except Exception as exc:  # fall back to local extraction rather than losing the upload
             log.warning("Document Intelligence failed, using local extraction: %s", exc)
@@ -150,12 +141,9 @@ def ocr_image(data: bytes) -> str:
         return ""
 
 
-def extract_lab_values(text: str, fields: list[dict] | None = None) -> list[dict]:
+def extract_lab_values(text: str) -> list[dict]:
     from medassist.llm import get_chat_model
 
-    if fields:  # header fields (e.g. "Collection date") help the model date each result
-        header = "\n".join(f"{f['key']}: {f['value']}" for f in fields[:40])
-        text = f"REPORT HEADER FIELDS:\n{header}\n\nREPORT:\n{text}"
     out = get_chat_model(temperature=0).invoke([SystemMessage(LAB_EXTRACT_PROMPT), HumanMessage(text[:12000])])
     return [
         {"test": r.pop("fact"), **r} for r in parse_json_array(str(out.content))
@@ -221,17 +209,14 @@ def process(doc: Document, data: bytes, *, auto_detect: bool = True, dicom_info:
 
     doc.status = doc.status or ProcessingStatus.uploaded  # column default only applies on insert
     meta: dict = {}
-    fields: list[dict] = []
     result: dict = {}
     try:
         if dicom_info is not None or is_dicom(doc.filename, doc.content_type):
             doc.kind = DocumentKind.scan_image
             result.update(detected="scan_image", dicom=dicom_info or {}, ra_use="image_not_read")
             return
-        text = extract_text(data, doc.content_type, meta, fields)
+        text = extract_text(data, doc.content_type, meta)
         result["extraction"] = meta
-        if fields:
-            result["fields"] = fields
         if text:
             doc.extracted_text = text
             doc.status = ProcessingStatus.text_extracted
@@ -251,7 +236,7 @@ def process(doc: Document, data: bytes, *, auto_detect: bool = True, dicom_info:
         result["detected"] = doc.kind.value
 
         if doc.kind == DocumentKind.lab_report:
-            labs = [normalise_row(r) for r in extract_lab_values(text, fields)]
+            labs = [normalise_row(r) for r in extract_lab_values(text)]
             result["labs"] = [dict(r, taken_on=r["taken_on"].isoformat() if r["taken_on"] else "") for r in labs]
             result["labs_confirmed"] = False
             result["ra_use"] = "labs"

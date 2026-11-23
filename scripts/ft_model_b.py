@@ -69,6 +69,9 @@ def build_files(args) -> None:
     if sum(c["relabelled"].values()):
         print("ra_possible -> ra (the teacher's own cues show the full RA pattern): "
               + ", ".join(f"{k} {v}" for k, v in c["relabelled"].items()))
+    if sum(c["generic_added"].values()):
+        print("Generic name added after a brand in the search query: "
+              + ", ".join(f"{k} {v}" for k, v in c["generic_added"].items()))
     if c["left_out"]:
         print("Left out:")
         for why, n in c["left_out"].most_common():

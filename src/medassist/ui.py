@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import zlib
 
 import streamlit as st
 
@@ -516,7 +517,8 @@ def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> N
     if st.button(button_label, key=f"handoff-{key}", type="primary", icon=":material/arrow_forward:"):
         opened = st.session_state.setdefault("ra_handoffs", {})  # one RA conversation per handoff answer
         if key not in opened:
-            opened[key] = open_ra_conversation(patient_id, flags.get("handoff_summary", ""), lang)
+            opened[key] = open_ra_conversation(patient_id, flags.get("handoff_summary", ""), lang,
+                                               language=flags.get("language"))
         st.session_state["conversation_id_ra"] = opened[key]
         st.switch_page("pages/2_RA_Specialist.py")
 
@@ -812,7 +814,10 @@ def render_chat(mode: str, lang: str) -> None:
     with session_scope() as db:
         patient = repo.get_patient(db, user.patient_id)
         patient_code = patient.patient_code
-        convs = [(c.id, f"{c.created_at:%Y-%m-%d %H:%M} · {c.title}") for c in repo.list_conversations(db, user.patient_id, chat_type)]
+        rows = repo.list_conversations(db, user.patient_id, chat_type)  # newest first
+        # The number makes every label unique: the browser sends the history list's choice back as its label, and two
+        # chats with the same label (same minute, same title) would both be read as the first of them.
+        convs = [(c.id, f"#{len(rows) - i} · {c.created_at:%Y-%m-%d %H:%M} · {c.title}") for i, c in enumerate(rows)]
     own_ids = [c[0] for c in convs]
     if st.session_state.get(state_key) not in own_ids:  # only ever open this patient's own conversations
         st.session_state.pop(state_key, None)
@@ -833,18 +838,18 @@ def render_chat(mode: str, lang: str) -> None:
             ids = [c[0] for c in convs]
             current = st.session_state.get(state_key, ids[0])
             current = current if current in ids else ids[0]
-            history_key = f"chat_history_choice_{mode}"
+            # A chat's title, and so its label, changes after its first question, so the browser could send back an
+            # old label that matches no chat; Streamlit then falls back to the first chat in the list, which moved
+            # patients out of the chat they were in. So the list is a new widget whenever any label changes (no old
+            # label can come back), it starts on the open chat, and only a pick by the patient opens another chat.
+            labels_tag = zlib.crc32(repr(convs).encode("utf-8"))
+            history_key = f"chat_history_choice_{mode}_{labels_tag}_{current}"
 
             def _open_picked() -> None:  # runs before the rerun, so the open chat follows the patient's choice
                 st.session_state[state_key] = st.session_state[history_key]
 
-            # Set the list only when the open chat changed elsewhere (a new chat); otherwise this would throw away
-            # what the patient just picked.
-            if st.session_state.get(history_key) != current:
-                st.session_state[history_key] = current
-            picked = st.selectbox(t("chat_history", lang), ids, format_func=dict(convs).get, key=history_key,
-                                  on_change=_open_picked)
-            st.session_state[state_key] = picked
+            st.selectbox(t("chat_history", lang), ids, index=ids.index(current), format_func=dict(convs).get,
+                         key=history_key, on_change=_open_picked)
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
