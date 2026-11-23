@@ -1,4 +1,5 @@
 """One browser, several patients: nothing from one account may show up in, or be written to, another's chats."""
+import uuid
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ GENERAL_PAGE = str(next((ROOT / "pages").glob("1_*.py")))
 
 def _patient(tag):
     with session_scope() as db:
-        p = register_patient(db, f"{tag}{id(object())}@x.test", "pw-123456", tag)
+        p = register_patient(db, f"{tag}{uuid.uuid4().hex}@x.test", "pw-123456", tag)
         db.flush()
         email = p.user.email
     with session_scope() as db:
@@ -61,7 +62,7 @@ def test_patient_sees_own_history(two_patients):
     # Signing in opens a fresh chat; the earlier one is waiting in the history list.
     assert "ALICE-PRIVATE" not in _texts(at)
     assert at.session_state["conversation_id_general"] != a_conv
-    at.sidebar.selectbox(key="chat_history_choice_general").select(a_conv).run()
+    at.sidebar.selectbox[0].select(a_conv).run()
     assert "ALICE-PRIVATE" in _texts(at)
 
 
@@ -74,6 +75,52 @@ def test_signing_in_reuses_an_empty_newest_chat(two_patients):
         assert not at.exception
     with session_scope() as db:
         assert len(repo.list_conversations(db, a.patient_id, ChatType.general)) == 2  # the old one and one blank
+
+
+def _fake_run_chat(mode, patient_id, code, conv_id, prompt, images=None, user_flags=None):
+    with session_scope() as db:
+        um = repo.add_message(db, conv_id, "user", prompt, flags=user_flags or {})
+        repo.add_message(db, conv_id, "assistant", f"Answer to {prompt}")
+        return {"answer": f"Answer to {prompt}", "sources": [], "flags": {}, "user_message_id": um.id}
+
+
+def test_open_chat_stays_open_until_the_patient_picks_another(two_patients, monkeypatch):
+    """Three questions stay in one chat, even next to an older chat started in the same minute with the same title
+    (the browser sends the history list's choice back as its label). Only a pick by the patient opens another chat."""
+    a, _, a_conv = two_patients  # a_conv is still titled "New consultation", like the new chat
+    monkeypatch.setattr(chat, "run_chat", _fake_run_chat)
+    at = AppTest.from_file(GENERAL_PAGE, default_timeout=60)
+    at.session_state["user"] = a
+    at.run()
+    open_conv = at.session_state["conversation_id_general"]
+    labels = at.sidebar.selectbox[0].options
+    assert len(set(labels)) == len(labels)  # every chat has its own label
+    for question in ["first question", "second question", "third question"]:
+        at.chat_input[0].set_value(question).run()
+        assert not at.exception
+        assert at.session_state["conversation_id_general"] == open_conv
+        assert at.sidebar.selectbox[0].value == open_conv  # the list shows the open chat
+    with session_scope() as db:
+        assert len(repo.recent_messages(db, open_conv, 50)) == 6  # all three turns in the one chat
+        assert len(repo.recent_messages(db, a_conv, 50)) == 2  # the other chat is untouched
+    at.sidebar.selectbox[0].select(a_conv).run()  # a real pick still works
+    assert at.session_state["conversation_id_general"] == a_conv
+    assert "ALICE-PRIVATE" in _texts(at)
+    at.chat_input[0].set_value("back in the old chat").run()  # and the picked chat stays open afterwards
+    assert at.session_state["conversation_id_general"] == a_conv
+
+
+def test_history_list_is_rebuilt_when_a_chat_title_changes(two_patients, monkeypatch):
+    """The key behind the fix: before and after a chat's first question the list is a different widget."""
+    a, _, _ = two_patients
+    monkeypatch.setattr(chat, "run_chat", _fake_run_chat)
+    at = AppTest.from_file(GENERAL_PAGE, default_timeout=60)
+    at.session_state["user"] = a
+    at.run()
+    before = at.sidebar.selectbox[0].key
+    at.chat_input[0].set_value("first question").run()
+    at.run()  # the next run draws the list with the new title
+    assert at.sidebar.selectbox[0].key != before
 
 
 def test_chat_engine_refuses_someone_elses_conversation(two_patients, monkeypatch):

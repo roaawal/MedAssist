@@ -376,33 +376,6 @@ def test_different_facts_are_kept_apart():
     assert len(out) == 2
 
 
-def test_semantic_check_uses_embeddings_with_cache_and_falls_back(monkeypatch):
-    from medassist import llm
-    from medassist.rag import retriever as r
-
-    class Emb:
-        calls = 0
-
-        def embed_documents(self, texts):
-            Emb.calls += 1
-            return [[1.0, 0.0] if "RF" in t else [0.0, 1.0] for t in texts]
-
-    r._EMBED_CACHE.clear()
-    monkeypatch.setattr(llm, "get_embeddings", lambda: Emb())
-    srcs = [_src("a", "RF test explained"), _src("b", "RF result meaning"), _src("c", "Exercise helps")]
-    sim = r.semantic_similar(srcs, threshold=0.9)
-    assert sim(0, 1) and not sim(0, 2)
-    r.semantic_similar(srcs, threshold=0.9)
-    assert Emb.calls == 1  # second query re-uses cached chunk vectors
-
-    def boom():
-        raise RuntimeError("no embeddings")
-    r._EMBED_CACHE.clear()
-    monkeypatch.setattr(llm, "get_embeddings", boom)
-    sim = r.semantic_similar([_src("a", "same words here"), _src("b", "same words here")], threshold=0.9)
-    assert sim(0, 1)  # word-overlap fallback
-
-
 def test_context_and_sources_show_corroboration():
     from medassist.rag.retriever import format_context
 

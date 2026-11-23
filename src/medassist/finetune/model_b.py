@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Callable
@@ -126,21 +127,49 @@ def consistent_label(label: dict) -> tuple[dict, bool]:
     return label, False
 
 
+# Labels made with older triage prompts that are still used:
+# - 020264623944 -> edade09befa7 made emergencies depend on the LATEST message: only conversations change, so
+#   knowledge-base labels (single questions) from 020264623944 stay valid, routing labels do not;
+# - edade09befa7 -> d850b6f2d946 only changed how search_query is written, never the route, so both stay valid and
+#   their search queries get the generic names added below (with_generic_names).
+# Add a version here only after checking the change cannot alter these labels' routes.
+KB_COMPATIBLE_SHAS = {"020264623944", "edade09befa7"}
+ROUTING_COMPATIBLE_SHAS = {"edade09befa7"}
+
+# The triage prompt asks for the brand AND the generic name ("Xeljanz tofacitinib"); the older search queries
+# usually give only the brand.
+BRAND_GENERIC = {"actemra": "tocilizumab", "xeljanz": "tofacitinib", "humira": "adalimumab", "rituxan": "rituximab",
+                 "enbrel": "etanercept", "olumiant": "baricitinib", "rinvoq": "upadacitinib", "orencia": "abatacept",
+                 "simponi": "golimumab", "cimzia": "certolizumab", "kevzara": "sarilumab", "remicade": "infliximab",
+                 "plaquenil": "hydroxychloroquine", "arava": "leflunomide", "azulfidine": "sulfasalazine",
+                 "kineret": "anakinra", "otrexup": "methotrexate", "rasuvo": "methotrexate"}
+_BRAND_RE = re.compile(r"\b(" + "|".join(BRAND_GENERIC) + r")\b", re.IGNORECASE)
+
+
+def with_generic_names(query: str) -> str:
+    """Each brand name followed by its generic name, unless the query already has that generic name."""
+    low = query.lower()
+    return _BRAND_RE.sub(lambda m: m.group(0) if BRAND_GENERIC[m.group(1).lower()] in low
+                         else f"{m.group(0)} {BRAND_GENERIC[m.group(1).lower()]}", query)
+
+
 def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
           repeat_routing: int = 1) -> tuple[list[dict], list[dict], dict]:
     """(train examples, dev examples, counts). Each example also records where it came from.
     repeat_routing: each patient message appears this many times in TRAIN (not dev), so the 1,970 patient messages
     are not outweighed by the 6,700 knowledge-base questions."""
     sha = prompt_sha()
-    train, dev, left_out, relabelled = [], [], Counter(), Counter()
+    train, dev, left_out, relabelled, generic_added = [], [], Counter(), Counter(), Counter()
 
     def label_of(r: dict, kind: str) -> dict:
         label, changed = consistent_label(r["label"])
         relabelled[kind] += changed
-        return label
+        query = with_generic_names(label["search_query"])
+        generic_added[kind] += query != label["search_query"]
+        return {**label, "search_query": query}
 
     for r in routing_rows:
-        if r.get("prompt_sha") != sha:
+        if r.get("prompt_sha") != sha and r.get("prompt_sha") not in ROUTING_COMPATIBLE_SHAS:
             left_out["routing: older prompt"] += 1
         elif not r["agree"]:
             left_out["routing: disagrees with its situation"] += 1
@@ -155,7 +184,7 @@ def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
             else:
                 train.extend([ex] * repeat_routing)
     for r in kb_rows:
-        if r.get("prompt_sha") != sha:
+        if r.get("prompt_sha") != sha and r.get("prompt_sha") not in KB_COMPATIBLE_SHAS:
             left_out["knowledge base: older prompt"] += 1
         elif r.get("label_source") == "content_filter":  # Azure blocked an ordinary medicine question: no real label
             left_out["knowledge base: blocked by Azure's content filter"] += 1
@@ -166,7 +195,7 @@ def build(routing_rows: list[dict], kb_rows: list[dict], short: bool = False,
             ex = {**to_example(r["text"], [], label, short), "kind": "kb", "lang": r["lang"],
                   "route": label["route"]}
             (dev if r["split"] == "dev" else train).append(ex)
-    counts = {"train": len(train), "dev": len(dev), "left_out": left_out, "relabelled": relabelled,
+    counts = {"train": len(train), "dev": len(dev), "left_out": left_out, "relabelled": relabelled, "generic_added": generic_added,
               "train_by_kind": Counter(e["kind"] for e in train), "train_routes": Counter(e["route"] for e in train),
               "train_langs": Counter(e["lang"] for e in train)}
     return train, dev, counts

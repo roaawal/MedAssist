@@ -121,7 +121,7 @@ src/medassist/
   auth.py                  Password hashing, roles, can_access_patient()
   i18n.py                  EN / AR / Egyptian detection, UI strings
   safety.py                Emergency screen, RA cues, safety system prompt
-  llm.py                   Azure OpenAI / OpenAI / Anthropic factories
+  llm.py                   Azure OpenAI chat and embedding factories
   rag/                     Vector store (Chroma | Azure AI Search), ingestion, retrieval
   tools/                   Web search, glossary, hospitals
   graphs/                  LangGraph consultation graph + prompts
@@ -135,7 +135,7 @@ data/knowledge/{general,ra}/   Curated sources + sources.json citation metadata
 
 | Service | Used for | Settings | Local fallback |
 |---|---|---|---|
-| **Azure OpenAI** | Chat model + embeddings | `AZURE_OPENAI_*` | OpenAI / Anthropic |
+| **Azure OpenAI** | Chat model + embeddings | `AZURE_OPENAI_*` | None (required) |
 | **Azure AI Search** | Knowledge-base retrieval | `VECTOR_BACKEND=azure_search`, `AZURE_SEARCH_*` | Chroma |
 | **Azure Maps** | Hospital location search and geocoding | `AZURE_MAPS_SUBSCRIPTION_KEY` | Not configured |
 | **Azure Blob Storage** | Patient uploads (`patient-documents`) and preserved source originals (`knowledge-sources`) | `STORAGE_BACKEND=azure_blob`, `AZURE_STORAGE_*` | `.uploads/` folder |
@@ -164,16 +164,6 @@ If you change the embeddings deployment, delete the index and run `python script
 **Document Intelligence** (`prebuilt-layout`, Markdown output) keeps headings and tables, which helps lab-value extraction and chunking.
 If the service fails, local extraction is used instead, so an upload is never lost. Unchanged guideline PDFs are recognised by their file
 hash and not re-analysed, so the weekly refresh doesn't pay to re-read the same PDF.
-
-`DOCINTEL_KEY_VALUE_PAIRS=true` turns on the layout model's `keyValuePairs` add-on. This replaces the retired General Document
-model. It adds label → value fields such as "Collection date: 2026-10-02" or "Requested by: Dr …". The fields are:
-
-- shown as a table on the patient's Documents page and in the Doctor Portal;
-- passed to lab extraction so results get the right date;
-- saved only in that patient's document record.
-
-They often hold names and dates, so they never go into telemetry: `document_processed` only reports the engine and page count.
-The add-on is billed per page on top of layout, so it is off by default and only applies to patient uploads, not to knowledge-base PDFs.
 
 **Application Insights.** Role names `medassist-web` (Streamlit) and `medassist-kb-job` (ingestion). Custom events, all in `customEvents`:
 
@@ -216,15 +206,15 @@ no code change is needed. Each entry has `ar` (wordings), `en` (medical term) an
 **Same knowledge from several sources.** Each source is stored and versioned on its own, so provenance and licensing stay
 clear. Overlap is handled only when an answer is built:
 
-1. The retriever fetches 15 candidates.
-2. It embeds them with the same embeddings model. Chunk vectors are cached, so a repeated chunk isn't embedded twice.
-3. When chunks from *different* pages are nearly the same (cosine ≥ `RETRIEVAL_DEDUP_THRESHOLD`, default 0.90), only the
+1. The retriever fetches the candidates (`RETRIEVAL_CANDIDATES`).
+2. It compares their words, with no extra model call.
+3. When chunks from *different* pages share most of their words (word overlap ≥ 0.6), only the
    higher-ranked one keeps its slot. Guidelines and drug labels rank higher, so they usually win. The other source is attached
    as `also_cited`.
 4. The model is told that several publishers agree. The Sources list shows "Also stated by: …" with links.
 5. The freed slot goes to the next distinct chunk.
 
-Two sections of the same page are never merged. If the embeddings call fails, the check falls back to word overlap.
+Two sections of the same page are never merged.
 `chat_turn` reports how many sources were folded in as `sources_corroborating`.
 
 Privacy rule: telemetry never contains message text, document contents, names, emails or patient codes. Blob names are random IDs, and

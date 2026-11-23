@@ -107,3 +107,25 @@ def test_patient_messages_can_be_repeated_in_train_only():
     train1, dev1, _ = model_b.build(rows, [])
     train3, dev3, c = model_b.build(rows, [], repeat_routing=3)
     assert len(train3) == 3 * len(train1) and len(dev3) == len(dev1) and c["train"] == len(train3)
+
+
+def test_kb_labels_from_a_compatible_older_prompt_are_kept_but_routing_ones_are_not():
+    old = next(iter(model_b.KB_COMPATIBLE_SHAS))
+    kb = {**_kb_row(), "id": "k", "text": "How do I store Enbrel?", "prompt_sha": old,
+          "label": {"route": "ra", "ra_cues": [], "search_query": "enbrel storage", "summary": ""}}
+    stale = {**kb, "id": "k2", "prompt_sha": "something_else"}
+    train, dev, c = model_b.build([_routing_row(sha="020264623944")], [kb, stale])
+    assert [e["kind"] for e in train + dev] == ["kb"]
+    assert c["left_out"]["routing: older prompt"] == 1 and c["left_out"]["knowledge base: older prompt"] == 1
+
+
+def test_brand_names_get_their_generic_name_in_the_search_query():
+    assert model_b.with_generic_names("Xeljanz common side effects") == "Xeljanz tofacitinib common side effects"
+    assert model_b.with_generic_names("ACTEMRA-SC dose") == "ACTEMRA tocilizumab-SC dose"
+    assert model_b.with_generic_names("Humira adalimumab in children") == "Humira adalimumab in children"
+    assert model_b.with_generic_names("methotrexate dosing schedule") == "methotrexate dosing schedule"
+    row = {**_routing_row(sha=next(iter(model_b.ROUTING_COMPATIBLE_SHAS))), "label": {
+        "route": "ra", "ra_cues": [], "search_query": "storing Enbrel", "summary": "s"}}
+    train, dev, c = model_b.build([row], [])
+    assert json.loads((train + dev)[0]["messages"][-1]["content"])["search_query"] == "storing Enbrel etanercept"
+    assert c["generic_added"]["routing"] == 1

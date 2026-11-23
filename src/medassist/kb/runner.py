@@ -76,4 +76,4 @@ def run_refresh(
 
 def embeddings_configured() -> bool:
     s = get_settings()
-    return bool(s.azure_openai_enabled or s.openai_api_key)
+    return s.azure_openai_enabled

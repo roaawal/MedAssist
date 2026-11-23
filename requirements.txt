@@ -4,18 +4,14 @@ streamlit-image-coordinates>=0.4.1  # clickable patient-reported joint map in th
 
 # Orchestration / LLM
 langgraph>=0.2.60
-langchain>=0.3.14
 langchain-core>=0.3.30
 langchain-openai>=0.3.0        # Azure OpenAI (default provider)
-langchain-anthropic>=0.3.0     # optional: Claude provider
 langchain-chroma>=0.2.0        # local vector store (development)
 langchain-text-splitters>=0.3.5
-chromadb>=0.5.23
 
 # Data
 sqlalchemy>=2.0.36
 psycopg[binary]>=3.2.3
-pydantic>=2.10
 pydantic-settings>=2.7
 
 # Documents

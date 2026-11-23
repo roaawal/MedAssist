@@ -34,15 +34,12 @@ def static_checks(s) -> None:
     db = s.database_url
     line(OK, "Database", "Postgres" if db.startswith("postgresql") else "SQLite (local file)")
 
-    if s.llm_provider == "azure_openai":
-        if placeholder(s.azure_openai_endpoint) or not s.azure_openai_endpoint:
-            line(FAIL, "Azure OpenAI", "AZURE_OPENAI_ENDPOINT still a placeholder")
-        elif not (s.azure_openai_api_key or s.azure_use_entra_id):
-            line(FAIL, "Azure OpenAI", "AZURE_OPENAI_API_KEY is empty")
-        else:
-            line(OK, "Azure OpenAI", f"chat={s.azure_openai_chat_deployment}  embeddings={s.azure_openai_embedding_deployment}")
+    if placeholder(s.azure_openai_endpoint) or not s.azure_openai_endpoint:
+        line(FAIL, "Azure OpenAI", "AZURE_OPENAI_ENDPOINT still a placeholder")
+    elif not (s.azure_openai_api_key or s.azure_use_entra_id):
+        line(FAIL, "Azure OpenAI", "AZURE_OPENAI_API_KEY is empty")
     else:
-        line(OK, "LLM provider", s.llm_provider)
+        line(OK, "Azure OpenAI", f"chat={s.azure_openai_chat_deployment}  embeddings={s.azure_openai_embedding_deployment}")
 
     if s.vector_backend == "azure_search":
         if placeholder(s.azure_search_endpoint) or not s.azure_search_endpoint:
@@ -69,8 +66,7 @@ def static_checks(s) -> None:
     if placeholder(s.azure_docintel_endpoint):
         line(FAIL, "Document Intelligence", "AZURE_DOCINTEL_ENDPOINT still a placeholder")
     elif s.docintel_enabled:
-        line(OK, "Document Intelligence", f"{s.azure_docintel_model}, key-value pairs "
-                                          f"{'on' if s.docintel_key_value_pairs else 'off'}")
+        line(OK, "Document Intelligence", s.azure_docintel_model)
     else:
         line(OFF, "Document Intelligence", "using pypdf + Tesseract")
 

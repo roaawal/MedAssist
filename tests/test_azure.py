@@ -196,19 +196,16 @@ def test_vectorstore_factory_selects_azure(settings, monkeypatch):
 
 # ---------------- Document Intelligence ----------------
 class FakeDIClient:
-    def __init__(self, fail=False, pairs=None):
-        self.fail, self.calls, self.features, self.pairs = fail, 0, [], pairs or []
+    def __init__(self, fail=False):
+        self.fail, self.calls = fail, 0
 
-    def begin_analyze_document(self, model_id, body, output_content_format=None, features=None):
+    def begin_analyze_document(self, model_id, body, output_content_format=None):
         self.calls += 1
-        self.features.append(features)
         assert model_id == "prebuilt-layout" and body.bytes_source and output_content_format == "markdown"
         if self.fail:
             raise RuntimeError("service unavailable")
-        kvs = [SimpleNamespace(key=SimpleNamespace(content=k), value=SimpleNamespace(content=v) if v is not None else None,
-                               confidence=c) for k, v, c in self.pairs] if features else None
         result = SimpleNamespace(content="# Lab report\n\n| Test | Value |\n|---|---|\n| CRP | 12 mg/L |",
-                                 pages=[1], tables=[1], languages=[SimpleNamespace(locale="ar")], key_value_pairs=kvs)
+                                 pages=[1], tables=[1], languages=[SimpleNamespace(locale="ar")])
         return SimpleNamespace(result=lambda: result)
 
 
@@ -219,8 +216,7 @@ def test_uploads_use_document_intelligence_with_fallback(settings, monkeypatch):
     meta = {}
     text = processing.extract_text(b"%PDF-fake", "image/jpeg", meta)
     assert "| CRP | 12 mg/L |" in text
-    assert meta == {"engine": "azure_document_intelligence", "pages": 1, "tables": 1, "languages": ["ar"],
-                    "key_value_pairs": False, "fields_found": 0}
+    assert meta == {"engine": "azure_document_intelligence", "pages": 1, "tables": 1, "languages": ["ar"]}
 
     # Service failure → local extraction, upload not lost
     fake.fail = True
@@ -228,61 +224,6 @@ def test_uploads_use_document_intelligence_with_fallback(settings, monkeypatch):
     monkeypatch.setattr(processing, "_extract_text_local", lambda d, ct: "local text")
     assert processing.extract_text(b"x", "image/png", meta) == "local text"
     assert meta["engine"] == "local" and meta["docintel_error"] == "RuntimeError"
-
-
-PAIRS = [("Patient Name:", "Mona  Ali", 0.91), ("Collection date", "2026-10-02", 0.88), ("Fasting", None, 0.5)]
-
-
-def test_key_value_pairs_off_by_default_sends_no_feature(settings, monkeypatch):
-    settings(azure_docintel_endpoint="https://di.cognitiveservices.azure.com/", azure_docintel_key="k")
-    fake = FakeDIClient(pairs=PAIRS)
-    monkeypatch.setattr(docintel, "_client", lambda: fake)
-    fields = []
-    processing.extract_text(b"x", "application/pdf", {}, fields)
-    assert fake.features == [None] and fields == []
-
-
-def test_key_value_pairs_on_from_env(settings, monkeypatch):
-    monkeypatch.setenv("DOCINTEL_KEY_VALUE_PAIRS", "true")
-    from medassist.config import Settings
-    assert Settings().docintel_key_value_pairs is True
-
-    settings(azure_docintel_endpoint="https://di.cognitiveservices.azure.com/", azure_docintel_key="k",
-             docintel_key_value_pairs=True)
-    fake = FakeDIClient(pairs=PAIRS)
-    monkeypatch.setattr(docintel, "_client", lambda: fake)
-    meta, fields = {}, []
-    processing.extract_text(b"x", "application/pdf", meta, fields)
-    assert fake.features == [["keyValuePairs"]]
-    assert fields == [
-        {"key": "Patient Name", "value": "Mona Ali", "confidence": 0.91},
-        {"key": "Collection date", "value": "2026-10-02", "confidence": 0.88},
-        {"key": "Fasting", "value": "", "confidence": 0.5},
-    ]
-    assert meta["key_value_pairs"] is True and meta["fields_found"] == 3
-    assert "Mona" not in str(meta)  # pair values never reach telemetry-safe metadata
-
-
-def test_process_stores_fields_and_keeps_them_out_of_telemetry(settings, monkeypatch):
-    from medassist.db.models import Document as DocRow, DocumentKind
-
-    settings(azure_docintel_endpoint="https://di.cognitiveservices.azure.com/", azure_docintel_key="k",
-             docintel_key_value_pairs=True)
-    monkeypatch.setattr(docintel, "_client", lambda: FakeDIClient(pairs=PAIRS))
-    seen = {}
-    monkeypatch.setattr(processing, "extract_lab_values", lambda text, fields: seen.update(fields=fields) or
-                        [{"test": "CRP", "value": "12", "unit": "mg/L"}])
-    events = []
-    monkeypatch.setattr(observability, "track", lambda name, **dims: events.append((name, dims)))
-
-    doc = DocRow(kind=DocumentKind.lab_report, filename="r.pdf", content_type="application/pdf", storage_uri="x")
-    processing.process(doc, b"%PDF", auto_detect=False)
-    assert doc.extracted_data["fields"][0] == {"key": "Patient Name", "value": "Mona Ali", "confidence": 0.91}
-    assert doc.extracted_data["labs"][0]["test_name"] == "CRP" and doc.extracted_data["labs"][0]["test_code"] == "crp"
-    assert "fields" not in doc.extracted_data["extraction"]
-    assert seen["fields"] and seen["fields"][1]["key"] == "Collection date"  # lab extraction sees the header
-    assert events and events[0][0] == "document_processed"
-    assert "Mona" not in str(events) and "2026-10-02" not in str(events)
 
 
 def test_document_intelligence_disabled_by_default(settings):

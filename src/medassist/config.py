@@ -17,7 +17,6 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'medassist.db').as_posix()}"
 
     # LLM
-    llm_provider: Literal["azure_openai", "openai", "anthropic"] = "azure_openai"
     llm_temperature: float = 0.2
 
     azure_openai_endpoint: str = ""
@@ -26,13 +25,6 @@ class Settings(BaseSettings):
     azure_openai_chat_deployment: str = "gpt-5"  # strong model for images and complex clinical tasks
     azure_openai_fast_deployment: str = "gpt-4.1-mini"  # default for routine chat, routing, verification and memory
     azure_openai_embedding_deployment: str = "text-embedding-3-large"
-
-    openai_api_key: str = ""
-    openai_chat_model: str = "gpt-4o"
-    openai_embedding_model: str = "text-embedding-3-large"
-
-    anthropic_api_key: str = ""
-    anthropic_chat_model: str = "claude-sonnet-5-5"
 
     # Azure authentication: when a service's key / connection string is empty, the app signs in with
     # Microsoft Entra ID (DefaultAzureCredential → managed identity on Azure, `az login` locally).
@@ -62,7 +54,6 @@ class Settings(BaseSettings):
     azure_docintel_key: str = ""
     azure_docintel_model: str = "prebuilt-layout"
     docintel_for_kb_pdfs: bool = True          # also use it for guideline PDFs (better headings/tables)
-    docintel_key_value_pairs: bool = False     # add-on: "Patient name: …", "Date: …" fields from uploads (may cost extra)
 
     # Azure Application Insights (app telemetry; never contains message text or patient identifiers)
     applicationinsights_connection_string: str = ""
@@ -97,14 +88,6 @@ class Settings(BaseSettings):
     # one search either way, no extra model call; Azure only sends back more chunk text.
     retrieval_candidates: int = 50
     retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
-    retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
-
-    # Per-patient answer cache: the same patient asking the same (or a very similar) question again gets the earlier
-    # answer without a new search and generation. Safety checks and routing still run on every message.
-    answer_cache_enabled: bool = True
-    answer_cache_threshold: float = 0.93      # embedding cosine between the two search queries
-    answer_cache_ttl_days: int = 7
-    answer_cache_max_per_patient: int = 200
 
     # The answer model also lists the medical terms it used with a short meaning, shown on hover in the chat
     # (glossary_markup.py). Off: only terms in data/glossary.json are explained.
