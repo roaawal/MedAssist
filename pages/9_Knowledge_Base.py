@@ -13,9 +13,92 @@ from medassist.kb.index import kb_for  # noqa: E402
 from medassist.kb.registry import load_registry  # noqa: E402
 from medassist.kb.runner import DEFAULT_REGISTRY, embeddings_configured, run_refresh  # noqa: E402
 from medassist.ui import require_role, setup_page  # noqa: E402
+from medassist.rag.retriever import retrieve  # noqa: E402
 
 lang = setup_page("knowledge_base")
-user = require_role(lang, Role.admin)
+user = require_role(lang, Role.admin, Role.doctor)
+
+if user.role == Role.doctor:
+    st.caption(
+        "Read-only access to the same approved main medical knowledge base used by Admin. "
+        "Source management, refresh, approval, rejection, and indexing remain administrator-only."
+    )
+    query = st.text_input(
+        "Search the main medical knowledge base",
+        placeholder="Search guidelines, diseases, medicines, tests, and clinical topics…",
+        key=f"doctor_main_kb_search_{user.doctor_id}",
+    )
+    if query:
+        left, right = st.columns(2)
+        with left:
+            st.markdown("### General medical knowledge")
+            results = retrieve("general", query, k=10)
+            if not results:
+                st.info("No matching general medical sources were found.")
+            for item in results:
+                with st.expander(item.title):
+                    st.caption(" · ".join(x for x in [item.publisher, item.year, item.source_code] if x))
+                    st.write(item.snippet)
+                    if item.url:
+                        st.link_button("Open original source", item.url)
+        with right:
+            st.markdown("### Rheumatology / RA knowledge")
+            results = retrieve("ra", query, k=10)
+            if not results:
+                st.info("No matching RA sources were found.")
+            for item in results:
+                with st.expander(item.title):
+                    st.caption(" · ".join(x for x in [item.publisher, item.year, item.source_code] if x))
+                    st.write(item.snippet)
+                    if item.url:
+                        st.link_button("Open original source", item.url)
+
+    st.divider()
+    st.subheader("Approved knowledge library")
+    with session_scope() as db:
+        sources = list(db.scalars(
+            select(KnowledgeSource).where(KnowledgeSource.enabled.is_(True))
+            .order_by(KnowledgeSource.specialty, KnowledgeSource.source_code)
+        ))
+        if sources:
+            st.dataframe(
+                [{
+                    "Specialty": source.specialty,
+                    "Source code": source.source_code,
+                    "Title": source.title,
+                    "Publisher": source.publisher,
+                    "Type": source.doc_type,
+                    "Status": source.url_status,
+                    "Last checked": source.last_checked_at.strftime("%Y-%m-%d") if source.last_checked_at else "Not checked",
+                    "Approved documents": sum(
+                        1 for doc in source.documents
+                        if doc.is_current and doc.review_status == ReviewStatus.approved
+                    ),
+                } for source in sources],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No knowledge-base sources have been synced yet.")
+        docs = list(db.scalars(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.is_current.is_(True),
+                KnowledgeDocument.review_status == ReviewStatus.approved,
+            ).order_by(KnowledgeDocument.title)
+        ))
+        if docs:
+            for doc in docs:
+                with st.expander(f"{doc.title} · {doc.source.source_code}"):
+                    st.caption(
+                        f"{doc.source.publisher} · {doc.language} · version {doc.version} · "
+                        f"fetched {doc.fetched_at:%Y-%m-%d}"
+                    )
+                    st.markdown((doc.content_markdown or "")[:8000])
+                    if doc.url:
+                        st.link_button("Open original source", doc.url)
+        else:
+            st.info("No approved knowledge documents are currently available.")
+    st.stop()
 
 st.caption(
     "Curated sources come from data/sources/ra_sources.csv. Public-domain sources go live automatically; "

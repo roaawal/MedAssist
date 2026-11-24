@@ -70,6 +70,25 @@ UI: dict[str, dict[str, str]] = {
         "en": "Find nearby hospitals and emergency facilities.",
         "ar": "ابحث عن المستشفيات ومرافق الطوارئ القريبة.",
     },
+    "appointments": {"en": "Appointments", "ar": "المواعيد الطبية"},
+    "appointments_desc": {"en": "Book and manage doctor appointments.", "ar": "احجز مواعيد الأطباء وتابعها."},
+    "doctor_portal_desc": {"en": "Search assigned patients and manage appointments.", "ar": "ابحث عن المرضى المعيّنين وأدر المواعيد."},
+    "doctor_clinical_chat": {"en": "Clinical AI Chat", "ar": "المحادثة الطبية الذكية"},
+    "doctor_clinical_chat_desc": {
+        "en": "Ask about authorized patient cases, documents, reports, and medical evidence.",
+        "ar": "اسأل عن حالات المرضى المصرح لك بها ومستنداتهم وتقاريرهم والأدلة الطبية.",
+    },
+    "doctor_appointments": {"en": "My Appointments", "ar": "مواعيدي"},
+    "doctor_appointments_desc": {
+        "en": "Review and manage appointments for your patients.",
+        "ar": "راجع مواعيد مرضاك وأدرها.",
+    },
+    "doctor_availability": {"en": "My Availability", "ar": "مواعيد تواجدي"},
+    "doctor_availability_desc": {
+        "en": "Manage your weekly working hours, booking slots, and time off.",
+        "ar": "أدر ساعات العمل الأسبوعية ومواعيد الحجز والإجازات.",
+    },
+    "doctor_portal": {"en": "Doctor Portal", "ar": "بوابة الطبيب"},
     "home_doctor_desc": {
         "en": "Review assigned patient records and consultations.",
         "ar": "راجع سجلات المرضى المعيّنين والاستشارات.",
@@ -107,10 +126,9 @@ UI: dict[str, dict[str, str]] = {
     "joint_map_mark_as": {"en": "Mark joints as", "ar": "حدّد المفصل على أنه"},
     "joint_tender": {"en": "Tender / painful", "ar": "مؤلم عند اللمس / مؤلم"},
     "joint_swollen": {"en": "Swollen", "ar": "متورم"},
-    "joint_both": {"en": "Both", "ar": "الاثنين معًا"},
     "joint_map_legend": {
-        "en": "Blue = tender, orange = swollen, purple = both. Choose \"Both\" to mark a joint that is painful and swollen.",
-        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = الاثنين معًا. اختر \"الاثنين معًا\" لتحديد مفصل مؤلم ومتورم.",
+        "en": "Blue = tender, orange = swollen, purple = both. Select each finding separately to mark both.",
+        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = كلاهما. اختر كل عرض على حدة لتحديد الاثنين.",
     },
     "joint_map_clear": {"en": "Clear joint marks", "ar": "مسح تحديد المفاصل"},
     "joint_map_empty": {"en": "No joints marked yet.", "ar": "لم يتم تحديد أي مفصل بعد."},

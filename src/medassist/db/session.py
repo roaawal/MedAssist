@@ -3,8 +3,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from functools import lru_cache
 from typing import Iterator
+import struct
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,53 +15,58 @@ from medassist.db.models import Base
 
 @lru_cache
 def get_engine(url: str | None = None) -> Engine:
-    url = url or get_settings().database_url
+    settings = get_settings()
+    url = url or settings.database_url
     if url.startswith("sqlite"):
-        kwargs = {"connect_args": {"check_same_thread": False}}
+        engine = create_engine(url, connect_args={"check_same_thread": False})
+    elif url.startswith("mssql+pyodbc"):
+        engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, connect_args={"timeout": 15})
     else:
-        # Fail fast instead of hanging the page when the database host is unreachable.
-        kwargs = {"pool_pre_ping": True, "connect_args": {"connect_timeout": 10}}
-    return create_engine(url, **kwargs)
+        engine = create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
+
+    # Azure SQL authentication through Microsoft Entra ID. The SQLAlchemy URL must
+    # use mssql+pyodbc and must not contain SQL username/password when this is enabled.
+    if url.startswith("mssql+pyodbc") and settings.azure_sql_use_entra_id:
+        from azure.identity import DefaultAzureCredential
+
+        credential = DefaultAzureCredential(
+            managed_identity_client_id=settings.azure_sql_client_id or None
+        )
+        token_struct_key = 1256  # SQL_COPT_SS_ACCESS_TOKEN
+
+        @event.listens_for(engine, "do_connect")
+        def provide_azure_sql_token(dialect, conn_rec, cargs, cparams):
+            token = credential.get_token("https://database.windows.net/.default").token.encode("utf-16-le")
+            token_bytes = struct.pack("<I", len(token)) + token
+            attrs = dict(cparams.get("attrs_before") or {})
+            attrs[token_struct_key] = token_bytes
+            cparams["attrs_before"] = attrs
+            # SQLAlchemy's pyodbc dialect adds Trusted_Connection=Yes when the URL
+            # has no username/password. ODBC token authentication forbids that flag.
+            if cargs and isinstance(cargs[0], str):
+                cargs[0] = cargs[0].replace(";Trusted_Connection=Yes", "")
+
+    return engine
 
 
 def init_db(engine: Engine | None = None) -> None:
     engine = engine or get_engine()
     Base.metadata.create_all(engine)
     _add_new_enum_values(engine)
-    _add_new_columns(engine)
-
-
-def _add_new_columns(engine: Engine) -> None:
-    """create_all never adds a column to an existing table; add new nullable columns here."""
-    from sqlalchemy import inspect, text
-
-    timestamp = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
-    new_columns = {"patient_memories": {"outdated_at": timestamp}}
-    inspector = inspect(engine)
-    for table, columns in new_columns.items():
-        if not inspector.has_table(table):
-            continue
-        present = {c["name"] for c in inspector.get_columns(table)}
-        for name, sql_type in columns.items():
-            if name not in present:
-                with engine.begin() as conn:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
 
 
 def _add_new_enum_values(engine: Engine) -> None:
-    """create_all makes new tables but never changes an existing PostgreSQL enum type; add new members here."""
+    """PostgreSQL-only compatibility for enum additions in existing installations."""
     if engine.dialect.name != "postgresql":
         return
     from sqlalchemy import text
-
     from medassist.db.models import DocumentKind
-
     with engine.connect() as conn:
         existing = set(conn.execute(text(
             "SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'documentkind'"
         )).scalars())
     missing = [k.name for k in DocumentKind if existing and k.name not in existing]
-    if missing:  # ALTER TYPE ... ADD VALUE must run outside a transaction
+    if missing:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             for name in missing:
                 conn.execute(text(f"ALTER TYPE documentkind ADD VALUE IF NOT EXISTS '{name}'"))

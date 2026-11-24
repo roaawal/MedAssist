@@ -25,8 +25,7 @@ def get_chat_model(temperature: float | None = None, fast: bool = True) -> BaseC
     temp = s.llm_temperature if temperature is None else temperature
     from langchain_openai import AzureChatOpenAI
 
-    deployment = s.azure_openai_fast_deployment if fast else s.azure_openai_chat_deployment
-    # Azure GPT-5 reasoning deployments do not accept the temperature parameter.
+    deployment = ( getattr(s, "azure_openai_fast_deployment", None) if fast else None ) or s.azure_openai_chat_deployment    # Azure GPT-5 reasoning deployments do not accept the temperature parameter.
     is_gpt5 = deployment.lower().startswith("gpt-5")
     extra_generation = {"max_completion_tokens": 4096, "reasoning_effort": "low"} if is_gpt5 else {}
     return AzureChatOpenAI(
