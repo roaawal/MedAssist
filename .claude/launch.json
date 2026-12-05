@@ -4,7 +4,14 @@
     {
       "name": "medassist",
       "runtimeExecutable": ".venv/Scripts/streamlit.exe",
-      "runtimeArgs": ["run", "app.py", "--server.port", "8502", "--server.headless", "true"],
+      "runtimeArgs": [
+        "run",
+        "app.py",
+        "--server.port",
+        "8502",
+        "--server.headless",
+        "true"
+      ],
       "port": 8502
     }
   ]

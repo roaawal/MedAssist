@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import streamlit as st  # noqa: E402
 
-from medassist.auth import authenticate, register_patient  # noqa: E402
+from medassist.auth import authenticate, register_doctor, register_patient  # noqa: E402
 from medassist.db.models import Role  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
 from medassist.i18n import t  # noqa: E402
@@ -14,6 +14,19 @@ from medassist.ui import current_user, reset_user_state, setup_page  # noqa: E40
 
 lang = setup_page("app_title")
 user = current_user()
+
+
+def _sign_in(email: str, password: str, allowed_roles: tuple[Role, ...]) -> None:
+    """Sign in, accepting only the account types of the tab used (patients on one, doctors and admins on the other)."""
+    with session_scope() as db:
+        signed_in = authenticate(db, email, password)
+    if not signed_in or signed_in.role not in allowed_roles:
+        st.error("Invalid credentials or account type. / بيانات الدخول أو نوع الحساب غير صحيح")
+        return
+    reset_user_state()  # start clean: nothing from a previous account in this browser
+    st.session_state["user"] = signed_in
+    st.session_state["pending_user_language"] = "ar" if signed_in.language.startswith("ar") else "en"
+    st.rerun()
 
 if user is None:
     intro, auth = st.columns([1.05, 1], gap="large")
@@ -24,38 +37,74 @@ if user is None:
         st.caption(t("disclaimer", lang))
 
     with auth, st.container(border=True):
-        login_tab, register_tab = st.tabs([t("login", lang), t("register", lang)])
-        with login_tab:
+        patient_tab, doctor_tab, register_tab = st.tabs([
+            "Patient Login / دخول المريض",
+            "Doctor Login / دخول الطبيب",
+            "Create an account / إنشاء حساب",
+        ])
+        with patient_tab:
             st.caption(t("login_hint", lang))
-            with st.form("login"):
-                email = st.text_input(t("email", lang), placeholder="name@example.com")
-                pw = st.text_input(t("password", lang), type="password")
+            with st.form("patient_login"):
+                email = st.text_input(t("email", lang), key="patient_login_email", placeholder="name@example.com")
+                pw = st.text_input(t("password", lang), type="password", key="patient_login_pw")
                 if st.form_submit_button(t("login", lang), type="primary", width="stretch"):
-                    with session_scope() as db:
-                        signed_in = authenticate(db, email, pw)
-                    if signed_in:
-                        reset_user_state()  # start clean: nothing from a previous account in this browser
-                        st.session_state["user"] = signed_in
-                        st.session_state["pending_user_language"] = "ar" if signed_in.language.startswith("ar") else "en"
-                        st.rerun()
-                    st.error("Invalid credentials / بيانات غير صحيحة")
+                    _sign_in(email, pw, (Role.patient,))
+
+        with doctor_tab:
+            st.caption("Sign in to your doctor account (administrators sign in here too). "
+                       "New doctors can create an account from the last tab.")
+            with st.form("doctor_login"):
+                email = st.text_input(t("email", lang), key="doctor_login_email", placeholder="doctor@clinic.com")
+                pw = st.text_input(t("password", lang), type="password", key="doctor_login_pw")
+                if st.form_submit_button("Login as Doctor / دخول الطبيب", type="primary", width="stretch"):
+                    _sign_in(email, pw, (Role.doctor, Role.admin))
 
         with register_tab:
-            st.caption(t("register_hint", lang))
+            st.caption("Create a patient or doctor account. / إنشاء حساب مريض أو طبيب")
+            # Outside the form, so changing it reruns the page and shows the right fields at once.
+            account_type = st.radio(
+                "Create account as / إنشاء حساب كـ",
+                ["Patient / مريض", "Doctor / طبيب"],
+                horizontal=True,
+                key="registration_account_type",
+            )
+            is_doctor_registration = account_type.startswith("Doctor")
+
             with st.form("register"):
                 name = st.text_input(t("full_name", lang))
                 email = st.text_input(t("email", lang), key="reg_email", placeholder="name@example.com")
+                specialty = license_number = ""
+                if is_doctor_registration:
+                    specialty = st.text_input("Medical specialty / التخصص الطبي", placeholder="e.g. Rheumatology")
+                    license_number = st.text_input("Medical license number / رقم ترخيص مزاولة المهنة",
+                                                   placeholder="Enter your professional license ID")
                 pw = st.text_input(t("password", lang), type="password", key="reg_pw")
-                pref = st.selectbox(t("preferred_language", lang), ["en", "ar"])
-                if st.form_submit_button(t("register", lang), type="primary", width="stretch"):
-                    if len(pw) < 8 or not name or "@" not in email:
+                pref = "en"
+                if not is_doctor_registration:
+                    pref = st.selectbox(t("preferred_language", lang), ["en", "ar"])
+                submit_label = ("Create doctor account / إنشاء حساب طبيب" if is_doctor_registration
+                                else "Create patient account / إنشاء حساب مريض")
+                if st.form_submit_button(submit_label, type="primary", width="stretch"):
+                    if len(pw) < 8 or not name.strip() or "@" not in email:
                         st.error("Name, valid email and a password of 8+ characters are required.")
+                    elif is_doctor_registration and not specialty.strip():
+                        st.error("Please enter your medical specialty.")
                     else:
                         try:
                             with session_scope() as db:
-                                patient = register_patient(db, email, pw, name, pref)
-                                code = patient.patient_code
-                            st.success(f"Account created. Your patient ID: **{code}** — please sign in.")
+                                if is_doctor_registration:
+                                    doctor = register_doctor(db, email, pw, name.strip(), specialty.strip())
+                                    doctor.license_number = license_number.strip() or None
+                                    success_message = (
+                                        "Doctor account created. You can now sign in with Doctor Login. Access to a "
+                                        "patient's records is granted after an appointment is confirmed or by an "
+                                        "administrator."
+                                    )
+                                else:
+                                    patient = register_patient(db, email, pw, name.strip(), pref)
+                                    success_message = (f"Account created. Your patient ID: **{patient.patient_code}**"
+                                                       " — please sign in.")
+                            st.success(success_message)
                         except ValueError as exc:
                             st.error(str(exc))
     st.stop()
@@ -73,14 +122,20 @@ if user.role == Role.patient:
         ("pages/4_My_Results.py", "results", "home_results_desc", ":material/monitoring:"),
         ("pages/5_Doctor_Report.py", "report", "home_report_desc", ":material/description:"),
         ("pages/7_Hospitals.py", "hospitals", "home_hospitals_desc", ":material/local_hospital:"),
+        ("pages/6_Appointments.py", "appointments", "appointments_desc", ":material/calendar_month:"),
     ]
 else:
     cards = []
     if user.role == Role.admin:
         cards.append(("pages/9_Knowledge_Base.py", "knowledge_base", "home_kb_desc", ":material/library_books:"))
     elif user.role == Role.doctor:
-        st.info("لا توجد صفحات للأطباء في هذا الإصدار من MedAssist." if lang == "ar"
-                else "There are no doctor pages in this version of MedAssist.")
+        cards.extend([
+            ("pages/8_Clinical_AI_Chat.py", "doctor_clinical_chat", "doctor_clinical_chat_desc", ":material/chat:"),
+            ("pages/9_Knowledge_Base.py", "knowledge_base", "home_kb_desc", ":material/library_books:"),
+            ("pages/10_My_Appointments.py", "doctor_appointments", "doctor_appointments_desc",
+             ":material/calendar_month:"),
+            ("pages/11_My_Availability.py", "doctor_availability", "doctor_availability_desc", ":material/schedule:"),
+        ])
 
 for start in range(0, len(cards), 3):
     items = cards[start:start + 3]

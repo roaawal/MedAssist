@@ -54,6 +54,7 @@ UI: dict[str, dict[str, str]] = {
     "nav_report": {"en": "Doctor Report", "ar": "تقرير الطبيب"},
     "nav_hospitals": {"en": "Hospitals", "ar": "المستشفيات"},
     "nav_admin": {"en": "Admin", "ar": "الإدارة"},
+    "nav_doctor": {"en": "Doctor", "ar": "الطبيب"},
     "nav_kb": {"en": "Knowledge Base", "ar": "قاعدة المعرفة"},
     "welcome_heading": {"en": "Health guidance, made clearer", "ar": "إرشاد صحي أوضح وأسهل"},
     "welcome_subtitle": {
@@ -70,6 +71,24 @@ UI: dict[str, dict[str, str]] = {
     "home_ra_desc": {
         "en": "Discuss rheumatoid arthritis symptoms, treatment, and care.",
         "ar": "ناقش أعراض الروماتويد وعلاجه والرعاية المرتبطة به.",
+    },
+    "appointments": {"en": "Appointments", "ar": "المواعيد الطبية"},
+    "appointments_desc": {"en": "Book and manage doctor appointments.", "ar": "احجز مواعيد الأطباء وتابعها."},
+    "doctor_portal_desc": {"en": "Search assigned patients and manage appointments.", "ar": "ابحث عن المرضى المعيّنين وأدر المواعيد."},
+    "doctor_clinical_chat": {"en": "Clinical AI Chat", "ar": "المحادثة الطبية الذكية"},
+    "doctor_clinical_chat_desc": {
+        "en": "Ask about authorized patient cases, documents, reports, and medical evidence.",
+        "ar": "اسأل عن حالات المرضى المصرح لك بها ومستنداتهم وتقاريرهم والأدلة الطبية.",
+    },
+    "doctor_appointments": {"en": "My Appointments", "ar": "مواعيدي"},
+    "doctor_appointments_desc": {
+        "en": "Review and manage appointments for your patients.",
+        "ar": "راجع مواعيد مرضاك وأدرها.",
+    },
+    "doctor_availability": {"en": "My Availability", "ar": "مواعيد تواجدي"},
+    "doctor_availability_desc": {
+        "en": "Manage your weekly working hours, booking slots, and time off.",
+        "ar": "أدر ساعات العمل الأسبوعية ومواعيد الحجز والإجازات.",
     },
     "home_lung_desc": {
         "en": "Lung cancer tests, reports, treatment and side effects, explained.",
