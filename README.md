@@ -84,7 +84,7 @@ Docker or SQLite instead of Azure SQL. Only Azure OpenAI is required.
 | Emergency escalation in English, Arabic and Egyptian Arabic: warning and nearest hospital first, then the chat goes on | `safety.py` |
 | Document uploads in the specialist chats: lab reports, radiology reports, scan images, DICOM (personal tags removed) | `documents/` |
 | **My Results**: lab values matched to standard tests, confirmed by the patient, shown over time | `pages/4_My_Results.py`, `labs.py` |
-| **Doctor Report**: AI visit-preparation report (EN / AR), plus **Reports from My Doctor** written after visits | `pages/5_Doctor_Report.py` |
+| **Doctor Report**: AI visit-preparation report (EN / AR), plus **Reports from My Doctor** and **Prescriptions from My Doctor** (brand names shown with their usual generic) | `pages/5_Doctor_Report.py` |
 | **Appointments**: pick a doctor, a day and a free 30-minute slot; cancel your own request | `pages/6_Appointments.py` |
 | **Hospitals**: nearby hospitals by typed place or browser location (not stored) | `pages/7_Hospitals.py` |
 | Session memory, long-term memory (distilled facts) and recurring observations across conversations | `memory.py`, `patient_intelligence.py` |
@@ -101,7 +101,7 @@ Docker or SQLite instead of Azure SQL. Only Azure OpenAI is required.
 |---|---|
 | Doctor sign-up (specialty, licence) and Doctor Login | `pages/0_Home.py` |
 | **My Availability**: weekly hours per weekday and days off | `pages/11_My_Availability.py` |
-| **My Appointments**: confirm or cancel requests, write the post-visit report, mark the visit completed | `pages/10_My_Appointments.py` |
+| **My Appointments**: confirm or cancel requests, write the post-visit report and prescriptions, mark the visit completed | `pages/10_My_Appointments.py` |
 | **Clinical AI Chat**: ask about your own patients' records, documents and reports, plus the knowledge base | `pages/8_Clinical_AI_Chat.py` |
 | **Knowledge Base**: read-only search (General / RA / Lung) and the approved source library | `pages/9_Knowledge_Base.py` |
 
@@ -289,13 +289,14 @@ sequenceDiagram
     Doc->>App: Confirm
     App->>App: status = confirmed, doctor assigned to patient
     Note over Doc,App: Records, documents and Clinical AI Chat<br/>are now open for this patient
-    Doc->>App: Post-visit report (diagnosis, findings, plan, follow-up)
-    App-->>Pat: Doctor Report page: Reports from My Doctor (view, download)
+    Doc->>App: Post-visit report and prescriptions (medicine, dose, how often, how long)
+    App-->>Pat: Doctor Report page: reports and prescriptions from my doctor
 ```
 
 - A slot taken by another booking is not offered again; time off removes the whole day.
 - Only the booked doctor can confirm, cancel or complete an appointment.
-- Notes and prescriptions are per doctor: another doctor does not see them.
+- Notes and prescriptions are per doctor: another doctor does not see them. Prescriptions are a record for the
+  patient, not an electronic prescription sent to a pharmacy.
 - Known gap: cancelling a confirmed appointment does not remove the access again, because an access granted by an
   appointment can't yet be told apart from one granted by an admin.
 

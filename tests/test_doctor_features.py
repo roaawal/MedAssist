@@ -115,3 +115,18 @@ def test_notes_and_prescriptions_are_per_doctor(clinic):
         assert [rx.medication_name for rx in repo.list_prescriptions(db, doctor_id, patient_id)] == ["Methotrexate"]
         assert repo.list_consultation_notes(db, other_id, patient_id) == []
         assert repo.list_prescriptions(db, other_id, patient_id) == []
+
+
+def test_the_patient_sees_every_doctors_prescriptions_with_the_doctor(clinic):
+    doctor_id, other_id, patient_id = clinic
+    with session_scope() as db:
+        appt = repo.create_appointment(db, patient_id, doctor_id, datetime.combine(_next(0), time(9, 0)), "")
+        repo.update_appointment_status(db, appt.id, doctor_id, "confirmed")
+        repo.add_prescription(db, doctor_id, patient_id, "Cataflam", "50 mg", "twice a day", "5 days",
+                              "بعد الأكل", appointment_id=appt.id)
+    with session_scope() as db:
+        rows = repo.patient_prescriptions(db, patient_id)
+        assert [(rx.medication_name, rx.appointment_id, name, specialty) for rx, name, specialty in rows] == [
+            ("Cataflam", appt.id, "Dr Test", "Rheumatology")]
+        assert rows[0][0].instructions == "بعد الأكل"
+        assert repo.patient_prescriptions(db, 999999) == []
