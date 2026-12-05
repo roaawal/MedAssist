@@ -478,43 +478,6 @@ customEvents | where name == "chat_turn"
 random IDs, and hospital-search calls (which carry the place a patient typed) are left out of dependency tracking.
 Prompts and answers reach Langfuse only when `LANGFUSE_CAPTURE_CONTENT=true`; otherwise they are sent as `[redacted]`.
 
-## Project layout
-
-```
-app.py                     Sidebar navigation by role (st.navigation)
-pages/
-  0_Home.py                Sign-in (Patient / Doctor / Create an account) and home
-  1_General_Chat.py        General Medical Chat
-  2_RA_Specialist.py       RA Specialist Chat
-  6_Lung_Cancer.py         Lung Cancer Specialist Chat
-  3_Profile.py, 4_My_Results.py, 5_Doctor_Report.py, 6_Appointments.py, 7_Hospitals.py   Patient pages
-  8_Clinical_AI_Chat.py, 10_My_Appointments.py, 11_My_Availability.py                      Doctor pages
-  9_Knowledge_Base.py      Admin (full) and doctors (read-only)
-scripts/                   init_db, seed_demo, create_doctor, check_env, kb_refresh, kb_review, ingest
-src/medassist/
-  config.py                Settings (.env)
-  db/                      SQLAlchemy models, session, repository
-  auth.py                  Password hashing, roles, can_access_patient()
-  ui.py, i18n.py           Shared page parts, chat UI, language switch, EN / AR strings
-  graphs/                  LangGraph chat graph + prompts
-  safety.py                Emergency phrases and safety prompt
-  llm.py, azure_auth.py    Azure OpenAI chat and embeddings, Entra ID
-  rag/                     Vector store (Chroma | Azure AI Search), retrieval
-  kb/                      Knowledge-base pipeline: registry → fetch → extract → version → review → index
-  tools/                   Web search, glossary, hospitals
-  documents/               Upload storage and processing, Document Intelligence
-  reports/                 Visit-preparation report
-  memory.py, patient_intelligence.py   Long-term memory and recurring observations
-  verify.py                Claim check
-  brands.py, colloquial.py, glossary_markup.py   Egyptian brands, everyday words, term hovers
-  labs.py, evidence.py, joint_map.py   Lab values, RA evidence summary, joint map
-  geolocation.py           Browser location for the hospital search
-  observability.py         Langfuse + Application Insights
-data/
-  sources/                 Knowledge-base registries (RA, lung cancer)
-  knowledge/               General KB files and manually added RA files + sources.json
-  egypt_brands.json, colloquial_terms.json, glossary.json
-Dockerfile, docker-compose.yml   App / refresh-job image; Postgres for local use
 ```
 
 ## Future work
