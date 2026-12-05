@@ -13,21 +13,21 @@ from medassist.db.session import init_db, session_scope
 from medassist.kb.fetch import Fetcher
 from medassist.kb.index import kb_for
 from medassist.kb.pipeline import Outcome, is_due, refresh_source, reindex_source
-from medassist.kb.registry import REGISTRY_DIR, load_registry, sync_registry
+from medassist.kb.registry import load_all_registries, load_registry, sync_registry
 
-DEFAULT_REGISTRY = REGISTRY_DIR / "ra_sources.csv"
 
 
 def run_refresh(
     *,
-    registry: Path = DEFAULT_REGISTRY,
+    registry: Path | None = None,
     codes: list[str] | None = None,
     only_due: bool = True,
     index: bool = True,
     reindex: bool = False,
     on_outcome: Callable[[Outcome], None] | None = None,
 ) -> Counter:
-    """Sync the registry, then refresh sources (one DB transaction per source). Returns action counts.
+    """Sync the registry (default: every data/sources/*_sources.csv), then refresh sources (one DB transaction per
+    source). Returns action counts.
     `reindex` also rebuilds the chunks of unchanged live pages (needs `index`)."""
     import time
 
@@ -36,7 +36,7 @@ def run_refresh(
     init_telemetry("kb-job")  # no-op if already initialised (e.g. inside the web app) or not configured
     started = time.perf_counter()
     init_db()
-    specs = load_registry(Path(registry))
+    specs = load_registry(Path(registry)) if registry else load_all_registries()
     if codes:
         specs = [s for s in specs if s.code in set(codes)]
 

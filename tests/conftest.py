@@ -5,6 +5,7 @@ from pathlib import Path
 # Point the app at a throwaway SQLite DB before any medassist module reads settings.
 _dir = Path(tempfile.mkdtemp())
 os.environ["DATABASE_URL"] = f"sqlite:///{(_dir / 'test.db').as_posix()}"
+os.environ["AZURE_SQL_SERVER"] = ""  # never the Azure SQL database, even when .env points at it
 os.environ["LOCAL_UPLOAD_DIR"] = str(_dir / "uploads")
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["KB_AUTO_APPROVE_PUBLIC_DOMAIN"] = "true"

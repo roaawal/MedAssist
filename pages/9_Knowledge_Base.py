@@ -10,104 +10,79 @@ from sqlalchemy import select  # noqa: E402
 from medassist.db.models import KnowledgeDocument, KnowledgeSource, ReviewStatus, Role  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
 from medassist.kb.index import kb_for  # noqa: E402
-from medassist.kb.registry import load_registry  # noqa: E402
-from medassist.kb.runner import DEFAULT_REGISTRY, embeddings_configured, run_refresh  # noqa: E402
+from medassist.kb.registry import load_all_registries  # noqa: E402
+from medassist.kb.runner import embeddings_configured, run_refresh  # noqa: E402
 from medassist.ui import require_role, setup_page  # noqa: E402
-from medassist.rag.retriever import retrieve  # noqa: E402
 
 lang = setup_page("knowledge_base")
 user = require_role(lang, Role.admin, Role.doctor)
 
 if user.role == Role.doctor:
-    st.caption(
-        "Read-only access to the same approved main medical knowledge base used by Admin. "
-        "Source management, refresh, approval, rejection, and indexing remain administrator-only."
-    )
-    query = st.text_input(
-        "Search the main medical knowledge base",
-        placeholder="Search guidelines, diseases, medicines, tests, and clinical topics…",
-        key=f"doctor_main_kb_search_{user.doctor_id}",
-    )
+    # Doctors read the same approved knowledge base; refresh, approval and indexing stay administrator-only.
+    from medassist.rag.retriever import retrieve
+
+    st.caption("Read-only access to the approved medical knowledge base the chats use. Source management, refresh, "
+               "approval and indexing remain administrator-only.")
+    query = st.text_input("Search the medical knowledge base",
+                          placeholder="Search guidelines, diseases, medicines, tests and clinical topics…",
+                          key=f"doctor_main_kb_search_{user.doctor_id}")
     if query:
-        left, right = st.columns(2)
-        with left:
-            st.markdown("### General medical knowledge")
-            results = retrieve("general", query, k=10)
-            if not results:
-                st.info("No matching general medical sources were found.")
-            for item in results:
-                with st.expander(item.title):
-                    st.caption(" · ".join(x for x in [item.publisher, item.year, item.source_code] if x))
-                    st.write(item.snippet)
-                    if item.url:
-                        st.link_button("Open original source", item.url)
-        with right:
-            st.markdown("### Rheumatology / RA knowledge")
-            results = retrieve("ra", query, k=10)
-            if not results:
-                st.info("No matching RA sources were found.")
-            for item in results:
-                with st.expander(item.title):
-                    st.caption(" · ".join(x for x in [item.publisher, item.year, item.source_code] if x))
-                    st.write(item.snippet)
-                    if item.url:
-                        st.link_button("Open original source", item.url)
+        for tab, (kb, label) in zip(
+            st.tabs(["General", "Rheumatoid arthritis", "Lung cancer"]),
+            (("general", "general medical"), ("ra", "rheumatoid arthritis"), ("lung", "lung cancer")),
+        ):
+            with tab:
+                results = retrieve(kb, query, k=10)
+                if not results:
+                    st.info(f"No matching {label} sources were found.")
+                for item in results:
+                    with st.expander(item.title):
+                        st.caption(" · ".join(x for x in [item.publisher, item.year, item.source_code] if x))
+                        st.write(item.snippet)
+                        if item.url:
+                            st.link_button("Open original source", item.url)
 
     st.divider()
     st.subheader("Approved knowledge library")
     with session_scope() as db:
-        sources = list(db.scalars(
-            select(KnowledgeSource).where(KnowledgeSource.enabled.is_(True))
-            .order_by(KnowledgeSource.specialty, KnowledgeSource.source_code)
-        ))
+        sources = list(db.scalars(select(KnowledgeSource).where(KnowledgeSource.enabled.is_(True))
+                                  .order_by(KnowledgeSource.specialty, KnowledgeSource.source_code)))
         if sources:
-            st.dataframe(
-                [{
-                    "Specialty": source.specialty,
-                    "Source code": source.source_code,
-                    "Title": source.title,
-                    "Publisher": source.publisher,
-                    "Type": source.doc_type,
-                    "Status": source.url_status,
-                    "Last checked": source.last_checked_at.strftime("%Y-%m-%d") if source.last_checked_at else "Not checked",
-                    "Approved documents": sum(
-                        1 for doc in source.documents
-                        if doc.is_current and doc.review_status == ReviewStatus.approved
-                    ),
-                } for source in sources],
-                use_container_width=True,
-                hide_index=True,
-            )
+            st.dataframe([{
+                "Specialty": source.specialty,
+                "Source code": source.source_code,
+                "Title": source.title,
+                "Publisher": source.publisher,
+                "Type": source.doc_type,
+                "Status": source.url_status,
+                "Last checked": source.last_checked_at.strftime("%Y-%m-%d") if source.last_checked_at else "Not checked",
+                "Approved documents": sum(1 for doc in source.documents
+                                          if doc.is_current and doc.review_status == ReviewStatus.approved),
+            } for source in sources], width="stretch", hide_index=True)
         else:
             st.info("No knowledge-base sources have been synced yet.")
-        docs = list(db.scalars(
-            select(KnowledgeDocument).where(
-                KnowledgeDocument.is_current.is_(True),
-                KnowledgeDocument.review_status == ReviewStatus.approved,
-            ).order_by(KnowledgeDocument.title)
-        ))
-        if docs:
-            for doc in docs:
-                with st.expander(f"{doc.title} · {doc.source.source_code}"):
-                    st.caption(
-                        f"{doc.source.publisher} · {doc.language} · version {doc.version} · "
-                        f"fetched {doc.fetched_at:%Y-%m-%d}"
-                    )
-                    st.markdown((doc.content_markdown or "")[:8000])
-                    if doc.url:
-                        st.link_button("Open original source", doc.url)
-        else:
+        docs = list(db.scalars(select(KnowledgeDocument).where(
+            KnowledgeDocument.is_current.is_(True), KnowledgeDocument.review_status == ReviewStatus.approved,
+        ).order_by(KnowledgeDocument.title)))
+        for doc in docs:
+            with st.expander(f"{doc.title} · {doc.source.source_code}"):
+                st.caption(f"{doc.source.publisher} · {doc.language} · version {doc.version} · "
+                           f"fetched {doc.fetched_at:%Y-%m-%d}")
+                st.markdown((doc.content_markdown or "")[:8000])
+                if doc.url:
+                    st.link_button("Open original source", doc.url)
+        if not docs:
             st.info("No approved knowledge documents are currently available.")
     st.stop()
 
 st.caption(
-    "Curated sources come from data/sources/ra_sources.csv. Public-domain sources go live automatically; "
+    "Curated sources come from data/sources/*_sources.csv (RA, lung cancer). Public-domain sources go live automatically; "
     "'verify' sources wait for review below; copyrighted sources are only linked, never stored."
 )
 
 # ---------------- refresh ----------------
 st.subheader("Refresh")
-codes_all = [s.code for s in load_registry(DEFAULT_REGISTRY)]
+codes_all = [s.code for s in load_all_registries()]
 c1, c2, c3 = st.columns([3, 1, 1])
 picked = c1.multiselect("Sources (empty = all)", codes_all)
 force = c2.checkbox("Ignore schedule", value=bool(picked), help="Re-check even if the refresh interval has not passed")

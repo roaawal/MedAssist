@@ -14,27 +14,23 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
 
     # Database (SQLite fallback keeps the prototype runnable without Postgres)
-    # Use a SQLAlchemy URL. Azure SQL example is documented in .env.example.
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'medassist.db').as_posix()}"
-    azure_sql_use_entra_id: bool = False  # use DefaultAzureCredential access tokens with mssql+pyodbc
-    azure_sql_client_id: str = ""        # optional user-assigned managed identity client ID
+    # Azure SQL Database. When azure_sql_server is set it is used instead of database_url.
+    azure_sql_server: str = ""        # <name>.database.windows.net
+    azure_sql_database: str = ""
+    azure_sql_user: str = ""
+    azure_sql_password: str = ""
+    azure_sql_odbc_driver: str = ""   # empty → the newest "ODBC Driver NN for SQL Server" installed
 
     # LLM
-    llm_provider: Literal["azure_openai", "openai", "anthropic"] = "azure_openai"
     llm_temperature: float = 0.2
 
     azure_openai_endpoint: str = ""
     azure_openai_api_key: str = ""
     azure_openai_api_version: str = "2024-10-21"
-    azure_openai_chat_deployment: str = "gpt-4o"
+    azure_openai_chat_deployment: str = "gpt-5"  # strong model for images and complex clinical tasks
+    azure_openai_fast_deployment: str = "gpt-4.1-mini"  # default for routine chat, routing, verification and memory
     azure_openai_embedding_deployment: str = "text-embedding-3-large"
-
-    openai_api_key: str = ""
-    openai_chat_model: str = "gpt-4o"
-    openai_embedding_model: str = "text-embedding-3-large"
-
-    anthropic_api_key: str = ""
-    anthropic_chat_model: str = "claude-sonnet-5-5"
 
     # Azure authentication: when a service's key / connection string is empty, the app signs in with
     # Microsoft Entra ID (DefaultAzureCredential → managed identity on Azure, `az login` locally).
@@ -64,7 +60,6 @@ class Settings(BaseSettings):
     azure_docintel_key: str = ""
     azure_docintel_model: str = "prebuilt-layout"
     docintel_for_kb_pdfs: bool = True          # also use it for guideline PDFs (better headings/tables)
-    docintel_key_value_pairs: bool = False     # add-on: "Patient name: …", "Date: …" fields from uploads (may cost extra)
 
     # Azure Application Insights (app telemetry; never contains message text or patient identifiers)
     applicationinsights_connection_string: str = ""
@@ -88,9 +83,21 @@ class Settings(BaseSettings):
     # Chat behaviour
     session_history_turns: int = 12
     long_term_memory_items: int = 15
+    # The memory model call runs after the answer is shown, so the patient does not wait for it. Off: it runs
+    # before the answer appears (tests turn it off so they can read memory right after a turn).
+    memory_in_background: bool = True
     retrieval_k: int = 5
-    retrieval_dedup: bool = True              # fold the same fact from different sites into one cited chunk
-    retrieval_dedup_threshold: float = 0.90   # embedding cosine; raise if distinct facts get merged
+    # Ranked results taken from the search before the final pick (at most 2 chunks per page, near-duplicates folded).
+    # 0 = twice retrieval_k. With only 10, half the searches (74 of 150 on the test set, 2026-11-21) ended with fewer
+    # than 5 sources, because one page's extra chunks were dropped and nothing was left to fill the slot; with 50
+    # it was 9 of 150, the right page's rank unchanged (measured with plain hybrid search, semantic ranker off). It is
+    # one search either way, no extra model call; Azure only sends back more chunk text.
+    retrieval_candidates: int = 50
+    retrieval_dedup: bool = False              # fold the same fact from different sites into one cited chunk
+
+    # The answer model also lists the medical terms it used with a short meaning, shown on hover in the chat
+    # (glossary_markup.py). Off: only terms in data/glossary.json are explained.
+    term_explain_enabled: bool = True
 
     # Knowledge-base ingestion
     kb_auto_approve_public_domain: bool = True   # 'ingest' sources go live without manual review

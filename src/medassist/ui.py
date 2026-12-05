@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import zlib
 
 import streamlit as st
 
@@ -31,7 +32,9 @@ def _require_database() -> None:
     try:
         _init_db_once()
     except Exception as exc:  # psycopg/SQLAlchemy connection errors
-        st.error("The configured database is not reachable. Check DATABASE_URL, network/firewall access, credentials, and that the database schema is initialized.")
+        st.error("The database is not reachable, so MedAssist can't load. Start it with "
+                 "`docker compose up -d db` and check that DATABASE_URL in .env uses the same port "
+                 "as docker-compose.yml, then refresh this page.")
         st.caption(f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}")
         st.stop()
 
@@ -47,40 +50,41 @@ def setup_page(title_key: str) -> str:
     if pending_lang in {"en", "ar"}:
         lang = pending_lang
         st.session_state["ui_lang"] = lang
-    if "ui_language_choice" not in st.session_state:
-        st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
+    # "ui_lang" is the one record of the language. The switch is set from it on every page, because Streamlit forgets
+    # a widget's value when the patient moves to another page; a click is copied back by the callback, which runs
+    # before the page (and app.py's navigation) is drawn.
+    st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
+
+    def _language_picked() -> None:
+        choice = st.session_state.get("ui_language_choice")
+        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
+            st.session_state["ui_lang"] = "en" if choice == "English" else "ar"
+
     with st.sidebar:
         st.markdown("### :material/health_and_safety: MedAssist")
-        choice = st.segmented_control(
+        st.segmented_control(
             t("language", lang), ["English", "العربية"],
             key="ui_language_choice", label_visibility="collapsed",
             required=True,  # clicking the selected option again must not clear it
+            on_change=_language_picked,
         )
-        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
-            lang = "en" if choice == "English" else "ar"
-        st.session_state["ui_lang"] = lang
         st.caption(t("welcome_subtitle", lang))
         user = current_user()
         if user:
             st.caption(f":material/person: {user.full_name} · {user.role.value}")
             if st.button(t("logout", lang), icon=":material/logout:", width="stretch"):
                 reset_user_state()
-                # Navigate to the main app entry point so the user sees login/
-                # registration immediately, even when signing out from a subpage.
-                st.switch_page("app.py")
+                st.rerun()
     _apply_visual_style(lang)
     page_icons = {
         "app_title": ":material/health_and_safety:",
         "general_chat": ":material/chat:",
         "ra_chat": ":material/medical_information:",
+        "lung_chat": ":material/pulmonology:",
         "profile": ":material/person:",
         "report": ":material/description:",
         "hospitals": ":material/local_hospital:",
         "doctor_portal": ":material/clinical_notes:",
-        "doctor_clinical_chat": ":material/chat:",
-        "doctor_appointments": ":material/calendar_month:",
-        "doctor_availability": ":material/schedule:",
-        "appointments": ":material/calendar_month:",
         "knowledge_base": ":material/library_books:",
     }
     st.title(t(title_key, lang), icon=page_icons.get(title_key))
@@ -102,8 +106,42 @@ def _apply_visual_style(lang: str) -> None:
         [data-testid="stHorizontalBlock"]:has([data-testid="stPageLink"]) > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] {{ flex: 1 1 auto; height: 100%; }}
         [data-testid="stHorizontalBlock"]:has([data-testid="stPageLink"]) [data-testid="stElementContainer"]:has([data-testid="stPageLink"]) {{ margin-top: auto; }}
 
+        /* Glossary terms in answers (glossary_markup.py): bold, dotted underline, meaning on hover or tap */
+        .gl {{ position: relative; border-bottom: 1px dotted #8B4F7A; cursor: help; outline: none; }}
+        .gl::after {{
+            content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+            width: max-content; max-width: min(320px, 80vw); padding: .55rem .7rem; border-radius: 10px;
+            background: #3A2A36; color: #FFFFFF; font-size: .82rem; font-weight: 400; line-height: 1.45;
+            white-space: normal; text-align: start; box-shadow: 0 6px 18px rgba(58, 42, 54, .25);
+            opacity: 0; visibility: hidden; transition: opacity .12s; z-index: 1000; pointer-events: none;
+        }}
+        .gl:hover::after, .gl:focus::after {{ opacity: 1; visibility: visible; }}
+
+        /* The + menu: wide enough for the file list and the document-type choices */
+        [data-testid="stPopoverBody"]:has([data-testid="stFileUploader"]) {{ width: min(460px, 92vw); max-width: 92vw; }}
+
         /* Composer: the + button and the chat bar share one height, radius and colour, on one row */
         [data-testid="stChatInput"] {{ border-radius: 18px; min-height: 3.65rem; }}
+        /* Files waiting to be sent: chips inside the chat bar, lined up with the text box (after the + button) */
+        .st-key-composer-chips:has(.att-chips) {{
+            flex-direction: row; flex-wrap: nowrap; align-items: center; gap: .3rem;
+            padding-inline-start: 4.25rem; padding-bottom: .35rem;
+        }}
+        .st-key-composer-chips [data-testid="stElementContainer"] {{ width: auto !important; flex: 0 0 auto; }}
+        .st-key-composer-chips [data-testid="stElementContainer"]:first-child {{ flex: 1 1 0; min-width: 0; }}
+        .att-chips {{ display: flex; flex-wrap: wrap; gap: .4rem; }}
+        .att-chip {{
+            display: inline-flex; align-items: center; gap: .45rem; max-width: 220px; padding: .25rem .6rem .25rem .25rem;
+            border: 1px solid #EADCE6; border-radius: 12px; background: #FFF7FB; font-size: .8rem; line-height: 1.2;
+        }}
+        .att-chip img, .att-doc {{
+            width: 36px; height: 36px; flex: 0 0 36px; border-radius: 8px; object-fit: cover; background: #FBE6F1;
+            display: inline-flex; align-items: center; justify-content: center; font-size: 1.1rem;
+        }}
+        .att-text {{ display: flex; flex-direction: column; min-width: 0; }}
+        .att-name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #3A2A36; direction: ltr; unicode-bidi: plaintext; text-align: start; }}
+        .att-kind {{ color: #8B6A80; font-size: .72rem; }}
+
         .st-key-composer [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap; align-items: flex-end; gap: .6rem; }}
         .st-key-composer [data-testid="stColumn"]:first-child {{ flex: 0 0 3.65rem; width: 3.65rem; min-width: 3.65rem; }}
         .st-key-composer [data-testid="stColumn"]:last-child {{ flex: 1 1 0; width: auto; min-width: 0; }}
@@ -114,6 +152,18 @@ def _apply_visual_style(lang: str) -> None:
         .st-key-composer [data-testid="stPopoverButton"]:hover {{ border-color: #B37BA4; background: #FBE6F1; }}
         .st-key-composer [data-testid="stPopoverButton"] p {{ font-size: 1.6rem; line-height: 1; margin: 0; }}
         .st-key-composer [data-testid="stPopoverButton"] [aria-hidden="true"] {{ display: none; }}
+        /* Pinned to the bottom of the screen while the chat scrolls (sticky keeps the main column's width). Streamlit
+           wraps a keyed container in its own stLayoutWrapper, so the wrapper is what sticks. */
+        [data-testid="stLayoutWrapper"]:has(> .st-key-composer) {{
+            position: sticky; bottom: 0; z-index: 50;
+            background: var(--st-background-color, #FFFCFE); padding: .6rem 0 .9rem;
+            box-shadow: 0 -10px 14px -12px rgba(110, 60, 95, .25);
+        }}
+        /* A short chat (a new one) still has the bar at the bottom: the chat page fills the screen height and the
+           bar takes the free space above it. Only on pages with the composer. */
+        [data-testid="stMainBlockContainer"]:has(.st-key-composer) {{ display: flex; flex-direction: column; flex: 1 0 auto; }}
+        [data-testid="stMainBlockContainer"]:has(.st-key-composer) > [data-testid="stVerticalBlock"] {{ flex: 1 0 auto; }}
+        [data-testid="stLayoutWrapper"]:has(> .st-key-composer) {{ margin-top: auto; }}
         .st-key-welcome-banner {{
             border: 1px solid #EADCE6;
             border-left: 5px solid #B37BA4;
@@ -202,10 +252,18 @@ def directed(text: str, key: str):
     return st.container(key=f"dir-{text_direction(text)}-{digest}")
 
 
-def render_text(text: str, key: str) -> None:
-    """Markdown shown left-to-right for English and right-to-left for Arabic, whatever the interface language."""
+def render_text(text: str, key: str, glossary: bool = False, terms: list[dict] | None = None) -> None:
+    """Markdown shown left-to-right for English and right-to-left for Arabic, whatever the interface language.
+    glossary=True: medical terms in bold with their meaning on hover, in the language of the text; `terms` are the
+    meanings the answer model added for this message (flags["terms"])."""
     with directed(text, key):
-        st.markdown(text)
+        if glossary:
+            from medassist.glossary_markup import annotate
+
+            st.markdown(annotate(text, "ar" if text_direction(text) == "rtl" else "en", terms),
+                        unsafe_allow_html=True)
+        else:
+            st.markdown(text)
 
 
 def reset_user_state() -> None:
@@ -458,17 +516,33 @@ def render_evidence(patient_id: int, lang: str) -> None:
         st.caption(t("evidence_note", lang))
 
 
-def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> None:
-    """Button that opens a new RA conversation carrying the summary of what was said in the General chat."""
-    from medassist.graphs.chat import open_ra_conversation
+# Specialist chat → (page, handoff card text, button text); English and Arabic.
+SPECIALIST_PAGES = {
+    "ra": ("pages/2_RA_Specialist.py",
+           ("You can continue with the RA Specialist chat. Your summary will be carried over.",
+            "يمكنك استكمال المحادثة مع أخصائي الروماتيزم، وسيتم نقل ملخص الأعراض والإجابات السابقة."),
+           ("Continue in the RA Specialist chat", "متابعة في محادثة أخصائي الروماتيزم")),
+    "lung": ("pages/6_Lung_Cancer.py",
+             ("You can continue with the Lung Cancer Specialist chat. Your summary will be carried over.",
+              "يمكنك استكمال المحادثة مع أخصائي أورام الرئة، وسيتم نقل ملخص الأعراض والإجابات السابقة."),
+             ("Continue in the Lung Cancer Specialist chat", "متابعة في محادثة أخصائي أورام الرئة")),
+}
 
-    button_label = _tx("handoff_continue", lang, "Continue in the RA Specialist chat", "متابعة في محادثة أخصائي الروماتيزم")
+
+def _continue_in_specialist_chat(specialty: str, patient_id: int, flags: dict, lang: str, key: str) -> None:
+    """Button that opens a new specialist conversation carrying the summary of what was said in the General chat."""
+    from medassist.graphs.chat import open_specialist_conversation
+
+    page, _hint, (label_en, label_ar) = SPECIALIST_PAGES[specialty]
+    button_label = (_tx("handoff_continue", lang, label_en, label_ar) if specialty == "ra"
+                    else (label_ar if lang.startswith("ar") else label_en))
     if st.button(button_label, key=f"handoff-{key}", type="primary", icon=":material/arrow_forward:"):
-        opened = st.session_state.setdefault("ra_handoffs", {})  # one RA conversation per handoff answer
+        opened = st.session_state.setdefault(f"{specialty}_handoffs", {})  # one conversation per handoff answer
         if key not in opened:
-            opened[key] = open_ra_conversation(patient_id, flags.get("handoff_summary", ""), lang)
-        st.session_state["conversation_id_ra"] = opened[key]
-        st.switch_page("pages/2_RA_Specialist.py")
+            opened[key] = open_specialist_conversation(specialty, patient_id, flags.get("handoff_summary", ""), lang,
+                                                       language=flags.get("language"))
+        st.session_state[f"conversation_id_{specialty}"] = opened[key]
+        st.switch_page(page)
 
 
 def render_claim_check(check: dict | None, lang: str) -> None:
@@ -491,6 +565,10 @@ def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int |
                  conversation_id: int | None = None, show_specialist: bool = True) -> None:
     """Render answer extras; show the specialist handoff only on its latest occurrence."""
     flags = flags or {}
+    if flags.get("cached"):
+        st.caption(":material/history: " + _tx(
+            "answer_cached", lang, "Same answer as when you asked this before (your details have not changed since).",
+            "نفس الإجابة اللي اتقالت لما سألت السؤال ده قبل كده (بياناتك ما اتغيرتش من وقتها)."))
     render_claim_check(flags.get("claim_check"), lang)
     if flags.get("emergency"):
         with st.container(border=True):
@@ -524,26 +602,41 @@ def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int |
         with st.expander("🔗 " + ("قراءات إضافية" if lang.startswith("ar") else "Further reading")):
             for r in flags["further_reading"]:
                 st.markdown(f"- [{r['title']}]({r['url']}) — {r['publisher']}")
-    if flags.get("suggest_specialist") == "ra" and show_specialist:
+    specialty = flags.get("suggest_specialist")
+    if specialty in SPECIALIST_PAGES and show_specialist:
+        page, (hint_en, hint_ar), _button = SPECIALIST_PAGES[specialty]
         with st.container(border=True):
-            hint = _tx("handoff_hint", lang,
-                       "You can continue with the RA Specialist chat. Your summary will be carried over.",
-                       "يمكنك استكمال المحادثة مع أخصائي الروماتيزم، وسيتم نقل ملخص الأعراض والإجابات السابقة.")
+            hint = (_tx("handoff_hint", lang, hint_en, hint_ar) if specialty == "ra"
+                    else (hint_ar if lang.startswith("ar") else hint_en))
             st.markdown(f"**:material/medical_information: {hint}**")
             try:
                 if patient_id and key:
-                    _continue_in_ra_chat(patient_id, flags, lang, key)
+                    _continue_in_specialist_chat(specialty, patient_id, flags, lang, key)
                 else:
-                    st.page_link("pages/2_RA_Specialist.py", label=t("ra_chat", lang))
+                    st.page_link(page, label=t(f"{specialty}_chat", lang))
             except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
                 pass
 
 
-def render_sources(sources: list[dict], lang: str) -> None:
-    if not sources:
+def cited_sources(sources: list[dict], answer: str | None) -> list[tuple[int, dict]]:
+    """(number, source) for the sources the answer cites, keeping their numbers so "[3]" in the text still matches
+    "[3]" in the list. Sources that were searched but not cited (a greeting, an answer from memory) are left out.
+    answer=None lists them all."""
+    numbered = list(enumerate(sources or [], 1))
+    if answer is None:
+        return numbered
+    from medassist.verify import cited_numbers
+
+    used = cited_numbers(answer)
+    return [(i, s) for i, s in numbered if i in used]
+
+
+def render_sources(sources: list[dict], lang: str, answer: str | None = None) -> None:
+    shown = cited_sources(sources, answer)
+    if not shown:
         return
-    with st.expander(f"📚 {t('sources', lang)} ({len(sources)})"):
-        for i, s in enumerate(sources, 1):
+    with st.expander(f"📚 {t('sources', lang)} ({len(shown)})"):
+        for i, s in shown:
             label = s.get("title") or s.get("url") or "Source"
             meta = " · ".join(x for x in [s.get("publisher"), str(s.get("year") or ""), s.get("origin")] if x)
             line = f"**[{i}]** [{label}]({s['url']})" if s.get("url") else f"**[{i}]** {label}"
@@ -556,10 +649,70 @@ def render_sources(sources: list[dict], lang: str) -> None:
                 st.markdown(f"<small>↳ {t('also_stated_by', lang)}: {links}</small>", unsafe_allow_html=True)
 
 
+def _thumbnail(data: bytes, size: int = 520) -> bytes:
+    """A small JPEG of a sent picture, kept in the session so the chat can show it again."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image = image.convert("RGB")
+            image.thumbnail((size, size))
+            out = BytesIO()
+            image.save(out, format="JPEG", quality=85)
+            return out.getvalue()
+    except Exception:
+        return b""
+
+
+_IMAGE_SUFFIXES = {"png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"}
+
+
+def _attachment_chips(attachments: list[dict], lang: str, show_kind: bool) -> str:
+    """HTML chips for files waiting to be sent: a small preview for pictures, a page icon for documents."""
+    import base64
+    import html as html_mod
+
+    chips = []
+    for a in attachments:
+        name = a["name"]
+        suffix = name.lower().rsplit(".", 1)[-1] if "." in name else ""
+        preview = '<span class="att-doc">📄</span>'
+        if suffix in _IMAGE_SUFFIXES:
+            thumb = _thumbnail(a["data"], 96)
+            if thumb:
+                preview = f'<img src="data:image/jpeg;base64,{base64.b64encode(thumb).decode()}" alt="">'
+        kind = f'<span class="att-kind">{html_mod.escape(_kind_label(a["kind"], lang))}</span>' if show_kind else ""
+        chips.append(f'<span class="att-chip" title="{html_mod.escape(name, quote=True)}">{preview}'
+                     f'<span class="att-text"><span class="att-name">{html_mod.escape(name)}</span>{kind}</span></span>')
+    return '<div class="att-chips">' + "".join(chips) + "</div>"
+
+
+def _render_sent_attachments(flags: dict, images: dict[str, bytes], lang: str) -> None:
+    """Under a patient's message: the pictures (while this session has them) and a chip for every other attachment."""
+    for item in flags.get("attachments") or []:
+        name = item.get("name", "")
+        if item.get("image") and images.get(name):
+            st.image(images[name], caption=name, width=260)
+        else:
+            st.caption(":material/attach_file: " + name.replace("_", "\\_"))
+        if item.get("saved_kind"):
+            st.caption(":material/save: " + _tx(
+                "attach_saved", lang, "Saved to your records: {filename} ({kind})",
+                "تم الحفظ في سجلّك: {filename} ({kind})").format(filename=name, kind=_kind_label(item["saved_kind"], lang)))
+    if flags.get("joint_map"):
+        st.caption(t("joint_map_attached", lang))
+
+
 def _joint_marks(conversation_id: int) -> dict[str, list[str]]:
     """Joint findings marked so far in this conversation, read without drawing the map."""
     state = st.session_state.get(f"ra_joint_map_{conversation_id}") or {}
-    return {site: list(kinds) for site, kinds in (state.get("marks") or {}).items()}
+    marks = {site: [k for k in kinds if k in JOINT_FINDINGS] for site, kinds in (state.get("marks") or {}).items()}
+    return {site: kinds for site, kinds in marks.items() if kinds}
+
+
+JOINT_FINDINGS = ("swollen", "tender")
 
 
 def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = None) -> dict[str, list[str]]:
@@ -570,12 +723,16 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
     """
     from streamlit_image_coordinates import streamlit_image_coordinates
 
-    from medassist.joint_map import body_map, foot_map, hand_map, joint_label
+    from medassist.joint_map import body_map, foot_map, hand_map, joint_label, map_labels
 
     state_key = f"ra_joint_map_{conversation_id}"
     state = st.session_state.setdefault(state_key, {"marks": {}, "clicks": {}})
     marks: dict[str, list[str]] = state.setdefault("marks", {})
     clicks: dict[str, float] = state.setdefault("clicks", {})
+    for site in list(marks):  # drop anything other than the two findings (an older bug could save "None")
+        marks[site] = sorted(k for k in marks[site] if k in JOINT_FINDINGS)
+        if not marks[site]:
+            marks.pop(site)
 
     with st.container(border=True):
         head, done = st.columns([5, 1], vertical_alignment="center")
@@ -585,11 +742,19 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
             st.session_state[open_key] = False  # marks stay and are sent with the next message
             st.rerun()
         st.caption(t("joint_map_help", lang))
+        mode_key = f"ra_joint_map_mode_{conversation_id}"
+
+        def _keep_a_mode() -> None:  # clicking the chosen option again would leave none chosen; keep the last one
+            last_key = mode_key + "_last"
+            if st.session_state.get(mode_key) is None:
+                st.session_state[mode_key] = st.session_state.get(last_key, "tender")
+            st.session_state[last_key] = st.session_state[mode_key]
+
         mark_as = st.segmented_control(
-            t("joint_map_mark_as", lang), ["tender", "swollen"],
-            format_func=lambda value: t(f"joint_{value}", lang),
-            key=f"ra_joint_map_mode_{conversation_id}", default="tender", width="stretch",
-        )
+            t("joint_map_mark_as", lang), ["tender", "swollen", "both"],
+            format_func=lambda value: _tx(f"joint_{value}", lang, "Both", "الاثنين معًا"),
+            key=mode_key, default="tender", width="stretch", on_change=_keep_a_mode,
+        ) or "tender"
         cols = st.columns([1, 1.45, 1.45])
         for column, region, renderer in (
             (cols[0], "body", body_map),
@@ -598,12 +763,20 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
         ):
             with column:
                 image, locations = renderer(marks, lang)
+                left, right, under = map_labels(region, lang)
+                # dir="ltr" keeps "your right" over the left of the picture in Arabic too, where the picture is.
+                st.html('<div dir="ltr" style="display:flex;justify-content:space-between;'
+                        f'font-size:.8rem;color:#32455B;margin-bottom:-.6rem"><span>{left}</span><span>{right}</span></div>')
                 value = streamlit_image_coordinates(
                     image,
-                    width="content",
+                    # "stretch" fits the picture to its column; "content" kept the full size and cut it off in
+                    # narrow windows. Clicks are scaled by the size shown (below), so they still hit the right joint.
+                    width="stretch",
                     key=f"ra_joint_map_v2_{conversation_id}_{region}",
                     cursor="pointer",
                 )
+                if under:
+                    st.caption(under)
                 if value and (value.get("unix_time") is not None or value.get("timestamp") is not None):
                     timestamp = value.get("unix_time", value.get("timestamp"))
                     if timestamp != clicks.get(region):
@@ -620,7 +793,9 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
                         clicks[region] = timestamp
                         if distance <= 0.055:
                             selected = set(marks.get(nearest, []))
-                            if mark_as in selected:
+                            if mark_as == "both":  # mark both findings, or clear the joint if it already has both
+                                selected = set() if selected == set(JOINT_FINDINGS) else set(JOINT_FINDINGS)
+                            elif mark_as in selected:
                                 selected.remove(mark_as)
                             else:
                                 selected.add(mark_as)
@@ -650,7 +825,7 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
 
 
 def render_chat(mode: str, lang: str) -> None:
-    """Chat UI shared by the General and RA pages."""
+    """Chat UI shared by the General, RA and lung cancer pages."""
     from medassist.db import repository as repo
     from medassist.db.session import session_scope
     from medassist.graphs.chat import run_chat
@@ -662,32 +837,48 @@ def render_chat(mode: str, lang: str) -> None:
     with session_scope() as db:
         patient = repo.get_patient(db, user.patient_id)
         patient_code = patient.patient_code
-        convs = [(c.id, f"{c.created_at:%Y-%m-%d %H:%M} · {c.title}") for c in repo.list_conversations(db, user.patient_id, chat_type)]
+        rows = repo.list_conversations(db, user.patient_id, chat_type)  # newest first
+        # The number makes every label unique: the browser sends the history list's choice back as its label, and two
+        # chats with the same label (same minute, same title) would both be read as the first of them.
+        convs = [(c.id, f"#{len(rows) - i} · {c.created_at:%Y-%m-%d %H:%M} · {c.title}") for i, c in enumerate(rows)]
     own_ids = [c[0] for c in convs]
     if st.session_state.get(state_key) not in own_ids:  # only ever open this patient's own conversations
         st.session_state.pop(state_key, None)
 
+    if state_key not in st.session_state and convs:
+        # First visit after signing in: start fresh. The newest chat is reused while it is still empty, so visits
+        # without a question do not leave a trail of blank chats; older chats stay in the history list.
+        with session_scope() as db:
+            if not repo.recent_messages(db, convs[0][0], 1):
+                st.session_state[state_key] = convs[0][0]
+
     with st.sidebar:
-        if st.button(t("new_chat", lang), icon=":material/add_comment:", type="primary", width="stretch") or (state_key not in st.session_state and not convs):
+        if st.button(t("new_chat", lang), icon=":material/add_comment:", type="primary", width="stretch") or state_key not in st.session_state:
             with session_scope() as db:
                 st.session_state[state_key] = repo.create_conversation(db, user.patient_id, chat_type).id
             st.rerun()
         if convs:
             ids = [c[0] for c in convs]
             current = st.session_state.get(state_key, ids[0])
-            history_key = f"chat_history_choice_{mode}"
-            st.session_state[history_key] = current if current in ids else ids[0]
-            picked = st.selectbox(
-                t("chat_history", lang), ids,
-                index=ids.index(current) if current in ids else 0,
-                format_func=dict(convs).get, key=history_key,
-            )
-            st.session_state[state_key] = picked
+            current = current if current in ids else ids[0]
+            # A chat's title, and so its label, changes after its first question, so the browser could send back an
+            # old label that matches no chat; Streamlit then falls back to the first chat in the list, which moved
+            # patients out of the chat they were in. So the list is a new widget whenever any label changes (no old
+            # label can come back), it starts on the open chat, and only a pick by the patient opens another chat.
+            labels_tag = zlib.crc32(repr(convs).encode("utf-8"))
+            history_key = f"chat_history_choice_{mode}_{labels_tag}_{current}"
+
+            def _open_picked() -> None:  # runs before the rerun, so the open chat follows the patient's choice
+                st.session_state[state_key] = st.session_state[history_key]
+
+            st.selectbox(t("chat_history", lang), ids, index=ids.index(current), format_func=dict(convs).get,
+                         key=history_key, on_change=_open_picked)
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
-    if mode == "ra":  # saved records are listed here; new files are added from the composer's + menu
+    if mode in ("ra", "lung"):  # saved records are listed here; new files are added from the composer's + menu
         _render_patient_upload(user.patient_id, lang, mode, allow_upload=False)
+    if mode == "ra":
         render_evidence(user.patient_id, lang)
 
     with session_scope() as db:
@@ -697,15 +888,23 @@ def render_chat(mode: str, lang: str) -> None:
     # Historical handoff messages remain in the transcript, but only the newest one
     # gets an actionable card. This avoids repeating the same specialist button.
     handoff_ids = [mid for mid, role, _content, _cites, flags in history
-                   if role == "assistant" and flags.get("suggest_specialist") == "ra"]
+                   if role == "assistant" and flags.get("suggest_specialist")]
     latest_handoff_id = max(handoff_ids) if handoff_ids else None
+    sent_images = st.session_state.get(f"chat_sent_images_{conversation_id}", {})
     for message_id, role, content, cites, flags in history:
         with st.chat_message(role):
-            render_text(content, f"msg-{message_id}")
+            if role == "user":
+                render_text(flags.get("display_text") or content, f"msg-{message_id}")
+                _render_sent_attachments(flags, sent_images.get(message_id, {}), lang)
+                continue
+            render_text(content, f"msg-{message_id}", glossary=role == "assistant", terms=flags.get("terms"))
             if role == "assistant":
-                render_sources(cites, lang)
+                render_sources(cites, lang, answer=content)
                 render_flags(flags, lang, key=f"msg-{message_id}", patient_id=user.patient_id,
                              show_specialist=(message_id == latest_handoff_id))
+    # The composer sits in a row with the + menu, so Streamlit draws it in place instead of pinning it to the bottom.
+    # A new question and its answer are drawn into this slot, right after the history and above the composer.
+    new_turn = st.container()
 
     # The joint map opens by itself once, when an RA conversation starts, and again only when the patient asks for it.
     map_open_key = f"ra_joint_map_open_{conversation_id}"
@@ -720,13 +919,19 @@ def render_chat(mode: str, lang: str) -> None:
     # A compact + menu keeps attachments inside the composer instead of a separate upload panel.
     pending_key = f"chat_pending_attachments_{mode}_{conversation_id}"
     upload_counter_key = f"chat_attachment_counter_{mode}_{conversation_id}"
-    upload_counter = st.session_state.setdefault(upload_counter_key, 0)
     st.session_state.setdefault(pending_key, [])
-    saves_files = mode == "ra"  # the RA chat keeps attachments in the patient's records; General only reads them once
+    chat_key = f"chat_input_{mode}_{conversation_id}"
+    sending = bool(st.session_state.get(chat_key))  # the chat bar's value is known before it is drawn
+    if sending:  # the files go with this message: the + menu starts empty now, not one click later
+        st.session_state[upload_counter_key] = st.session_state.get(upload_counter_key, 0) + 1
+    upload_counter = st.session_state.setdefault(upload_counter_key, 0)
+    # The specialist chats keep attachments in the patient's records; General only reads them once.
+    saves_files = mode in ("ra", "lung")
 
-    tools_slot = st.container(key="chat-tools")  # joint-map button and attachment chips; filled in after the + menu ran
+    tools_slot = st.container(key="chat-tools")  # joint-map button; filled in after the + menu ran
 
     with st.container(key="composer"):
+        chips_slot = st.container(key="composer-chips")  # files waiting to be sent, right above the chat bar
         left, right = st.columns([1, 14], vertical_alignment="bottom")
         with left:
             with st.popover("＋", help=_tx("attach_help", lang, "Attach images or documents", "إرفاق صور أو مستندات"),
@@ -764,24 +969,24 @@ def render_chat(mode: str, lang: str) -> None:
                             )
                         items.append({"name": f.name, "data": f.getvalue(), "mime_type": f.type or "", "kind": kind})
                     st.session_state[pending_key] = items
-                else:
+                elif not sending:  # while sending, the fresh uploader is empty but the files are still on their way
                     st.session_state[pending_key] = []
         with right:
-            prompt = st.chat_input(t("ask", lang))
+            prompt = st.chat_input(t("ask", lang), key=chat_key)
 
     attachments = st.session_state.get(pending_key, [])
-    with tools_slot:
-        if attachments:
-            chips = " · ".join(
-                f"`{a['name']}`" + (f" ({_kind_label(a['kind'], lang)})" if saves_files else "") for a in attachments
-            )
-            chip_text, chip_clear = st.columns([9, 1], vertical_alignment="center")
-            chip_text.caption(f":material/attach_file: {chips}")
-            if chip_clear.button(":material/close:", key=f"chat_attach_clear_{mode}_{conversation_id}",
-                                 help=_tx("attach_remove", lang, "Remove attachments", "إزالة المرفقات")):
+    with chips_slot:
+        if attachments and not prompt:  # once sent, the files belong to the message, not the chat bar
+            st.markdown(_attachment_chips(attachments, lang, saves_files), unsafe_allow_html=True)
+            if st.button(":material/close:", key=f"chat_attach_clear_{mode}_{conversation_id}", type="tertiary",
+                         help=_tx("attach_remove", lang, "Remove attachments", "إزالة المرفقات")):
                 st.session_state[pending_key] = []
                 st.session_state[upload_counter_key] = upload_counter + 1  # a fresh uploader, so the files do not come back
                 st.rerun()
+        elif attachments:  # just sent: blank the chips now, not only when the answer has finished
+            st.empty()
+            st.empty()
+    with tools_slot:
         if mode == "ra" and not map_was_open:
             map_button, map_note = st.columns([1, 3], vertical_alignment="center")
             if map_button.button(t("joint_map", lang), icon=":material/accessibility_new:", width="stretch",
@@ -883,36 +1088,41 @@ def render_chat(mode: str, lang: str) -> None:
 
             with session_scope() as db:
                 db.add(JointMapEntry(patient_id=user.patient_id, marks=joint_marks))
-        with st.chat_message("user"):
+        # Saved with the message so the chat shows what the patient typed and attached, not the text sent to the model.
+        saved_kinds = dict(saved_docs)
+        image_names = {image["filename"] for image in image_payloads}
+        user_flags = {
+            "display_text": prompt,
+            "attachments": [{"name": item["name"], "image": item["name"] in image_names,
+                             "saved_kind": saved_kinds.get(item["name"]) or saved_kinds.get(
+                                 item["name"].rsplit(".", 1)[0] + ".jpg")} for item in attachments],
+            "joint_map": bool(joint_marks),
+        }
+        thumbnails = {image["filename"]: _thumbnail(image["data"]) for image in image_payloads}
+        with new_turn, st.chat_message("user"):
             render_text(prompt, "new-question")
-            for image in image_payloads:
-                st.image(image["data"], caption=image["filename"], width=260)
-            for document in extracted_documents:
-                st.caption("Document text attached and included in this question.")
-            for saved_name, saved_kind in saved_docs:
-                st.caption(":material/save: " + _tx(
-                    "attach_saved", lang, "Saved to your records: {filename} ({kind})",
-                    "تم الحفظ في سجلّك: {filename} ({kind})").format(filename=saved_name, kind=_kind_label(saved_kind, lang)))
-            if joint_marks:
-                st.caption(t("joint_map_attached", lang))
-        with st.chat_message("assistant"):
+            _render_sent_attachments(user_flags, thumbnails, lang)
+        with new_turn, st.chat_message("assistant"):
             with st.spinner("…"):
                 try:
                     result = run_chat(
                         mode, user.patient_id, patient_code, conversation_id, chat_prompt,
-                        images=image_payloads,
+                        images=image_payloads, user_flags=user_flags,
                     )
                 except Exception as exc:
                     st.error(f"Assistant unavailable: {exc}")
                     st.stop()
-            render_text(result["answer"], "new-answer")
-            render_sources(result.get("sources", []), lang)
+            if thumbnails and result.get("user_message_id"):
+                # Pictures stay visible for this browser session only: the General chat does not store files.
+                st.session_state.setdefault(f"chat_sent_images_{conversation_id}", {})[result["user_message_id"]] = thumbnails
+            render_text(result["answer"], "new-answer", glossary=True,
+                        terms=result.get("flags", {}).get("terms"))
+            render_sources(result.get("sources", []), lang, answer=result["answer"])
             render_flags(result.get("flags", {}), lang, show_specialist=True)
         if not history:  # name the conversation after its first question
             with session_scope() as db:
                 db.get(Conversation, conversation_id).title = prompt[:60]
-        st.session_state[pending_key] = []
-        st.session_state[upload_counter_key] = upload_counter + 1
+        st.session_state[pending_key] = []  # the + menu was already emptied when the message was sent
         if joint_marks:
             st.session_state[f"ra_joint_map_{conversation_id}"] = {"marks": {}, "clicks": {}}
         if map_was_open:  # the map has done its job for this conversation; it comes back only when asked for
@@ -923,4 +1133,3 @@ def render_chat(mode: str, lang: str) -> None:
         lab_review_due = any(kind in ("auto", "lab_report") for _, kind in saved_docs)
         if result.get("flags", {}).get("suggest_specialist") or map_was_open or lab_review_due:
             st.rerun()  # redraw from saved history: stable handoff button key, map hidden, lab values ready to confirm
-            

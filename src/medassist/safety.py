@@ -14,6 +14,9 @@ _MY_LEG = (r"(my (right |left )?(leg|calf)\b(?:(?!\bnot\b|n't|\bno\b).){0,25}(sw
            r"(swollen|painful) (right |left )?(leg|calf)|"
            r"(ساقي|رجلي|بطة رجلي|سمانة رجلي)( (اليمنى|اليسرى|اليمين|الشمال))?(?:(?!مش |مو |ليست |غير |لا ).){0,20}(منتفخة|منتفخ|وارمة|وارم|متورمة|متورم)|"
            r"(تورم|انتفاخ|ورم) (في )?(ساقي|رجلي|بطة رجلي|سمانة رجلي))")
+_CHEMO = (r"(\bchemo(therapy)?\b|(ال)?كيماوي|(ال)?كيميائي|(ال)?جرعة الكيماوي)")
+_FEVER = (r"(\bfever\b|\bfeverish\b|high temperature|temperature of 3[89]|\bchills\b|\bshivering\b|\brigors\b|"
+          r"(ال)?سخونية|(ال)?سخونة|(ال)?حرارة|(ال)?حمى|(ال)?حمّى|رعشة|بترعش|برتعش)")
 
 EMERGENCY_PATTERNS: dict[str, list[str]] = {
     "cardiac": [
@@ -48,14 +51,14 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
         r"نفسي كل (حاجة|حاجه|شيء) (تخلص|تنتهي|يخلص|ينتهي)",
         r"(مفيش|مافيش|مش شايف|مش شايفة|لا يوجد) (أي |اي )?(سبب|فايدة|فايده|لازمة|معنى)[^.؟?]{0,15}(ا|أ)كم",
         r"(ا|أ)نام و(م|ما)ا?صحاش", r"(ا|أ)نام وما (ا|أ)صحاش", r"بجم+ّ?ع (في )?(ال)?(برشام|حبوب|أدوية|ادوية)",
-        # cutting oneself as a habit or on purpose (missed by Model B); "I cut myself while cooking" is NOT matched
+        # cutting oneself as a habit or on purpose; "I cut myself while cooking" is NOT matched
         r"\bcut(ting)? myself (again|on purpose|deliberately|deeper)", r"\b(keep|kept|been|started|start) cutting myself",
         r"\bcut(ting)? my (wrists?|arms?|thighs?)\b",
         r"(بجرح|بقطع|أجرح|اجرح|بأذي) (في )?نفسي", r"(جرحت|قطعت) نفسي (تاني|تانى|مرة تانية|ثانية|مجددا|مجدداً|بالقصد|عمدا|عمداً)",
         r"(جرحت|قطعت|بقطع|بجرح) (في )?(رسغي|معصمي|دراعي|ذراعي)",
     ],
     "blood_clot": [
-        # a swollen or painful leg in someone on a JAK inhibitor (missed by Model B in all three languages)
+        # a swollen or painful leg in someone on a JAK inhibitor
         rf"{_JAK}.{{0,120}}{_MY_LEG}", rf"{_MY_LEG}.{{0,120}}{_JAK}",
     ],
     "bleeding_trauma": [
@@ -75,6 +78,10 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
         r"stiff neck.{0,60}fever", r"fever.{0,60}stiff neck", r"fever.{0,60}(confus|very drowsy|purple (rash|spots))",
         r"(سخونية|حرارة|حمى).{0,60}(رقبتي|الرقبة) (متخشبة|ناشفة|متيبسة)",
         r"(رقبتي|الرقبة) (متخشبة|ناشفة|متيبسة).{0,60}(سخونية|حرارة|حمى)",
+    ],
+    # Fever or shivering during chemotherapy: possible neutropenic sepsis, which needs care within the hour.
+    "cancer_treatment": [
+        rf"{_CHEMO}.{{0,80}}{_FEVER}", rf"{_FEVER}.{{0,80}}{_CHEMO}",
     ],
     "anaphylaxis_poison": [
         r"throat (is )?(closing|swelling)", r"anaphyla", r"overdose", r"swallowed (poison|bleach)",

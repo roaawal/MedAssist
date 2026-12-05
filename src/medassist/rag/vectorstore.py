@@ -13,9 +13,9 @@ from langchain_core.vectorstores import VectorStore
 from medassist.config import get_settings
 from medassist.llm import get_embeddings
 
-KB = Literal["general", "ra"]
-COLLECTIONS: dict[str, str] = {"general": "general_medical_kb", "ra": "rheumatoid_arthritis_kb"}
-AZURE_INDEX_SUFFIX: dict[str, str] = {"general": "general-kb", "ra": "ra-kb"}
+KB = Literal["general", "ra", "lung"]
+COLLECTIONS: dict[str, str] = {"general": "general_medical_kb", "ra": "rheumatoid_arthritis_kb", "lung": "lung_cancer_kb"}
+AZURE_INDEX_SUFFIX: dict[str, str] = {"general": "general-kb", "ra": "ra-kb", "lung": "lung-kb"}
 
 
 @lru_cache

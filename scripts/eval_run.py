@@ -16,7 +16,6 @@ import argparse
 import json
 import logging
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -24,43 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from medassist.config import get_settings  # noqa: E402
 from medassist.evals import QUESTIONS_FILE, RESULTS_DIR, ROUTING_FILE  # noqa: E402
+from medassist.evals.pipeline import ra_answer, search_query, triage as _triage  # noqa: E402
 from medassist.evals.questions import read_rows  # noqa: E402
 from medassist.evals.scoring import format_report, score_answers, score_retrieval, score_routing  # noqa: E402
 from medassist.observability import quiet_library_logs  # noqa: E402
-
-LANG_FOR_TRIAGE = {"en": "en", "ar": "ar", "ar_eg": "ar-eg"}
-
-
-def _triage(state: dict) -> dict:
-    from medassist.graphs.chat import triage
-
-    return triage(state, config={})
-
-
-def _answer(question: str, lang: str, k: int) -> tuple[str, list, dict]:
-    """The RA chat's search and answer writer for one question, without a patient (no profile, memory or files).
-    Also returns how long each step took (ms) and how many term meanings the writer added (the glossary's new words)."""
-    from medassist.graphs.chat import generate
-    from medassist.rag.retriever import retrieve
-
-    def ms(since: float) -> int:
-        return int((time.perf_counter() - since) * 1000)
-
-    language = LANG_FOR_TRIAGE[lang]
-    started = step = time.perf_counter()
-    query = _triage({"question": question, "language": language, "history": [], "prior_cues": []})["search_query"]
-    timing = {"triage_ms": ms(step)}
-    step = time.perf_counter()
-    sources = [s.to_dict() for s in retrieve("ra", query, k=k)]
-    timing["retrieval_ms"] = ms(step)
-    state = {"mode": "ra", "question": question, "language": language, "history": [], "profile": {},
-             "memories": [], "patient_docs": [], "sources": sources, "flags": {}, "route": "ra"}
-    step = time.perf_counter()
-    out = generate(state, config={})
-    timing["generation_ms"] = ms(step)
-    timing["answer_ms"] = ms(started)
-    timing["terms"] = len((out.get("flags") or {}).get("terms") or [])
-    return out["answer"], sources, timing
 
 
 def main() -> None:
@@ -94,9 +60,7 @@ def main() -> None:
         else:
             from medassist.rag.retriever import retrieve
 
-            rewrite = None if args.no_rewrite else (
-                lambda q, lang: _triage({"question": q, "language": LANG_FOR_TRIAGE[lang], "history": [],
-                                         "prior_cues": []})["search_query"])
+            rewrite = None if args.no_rewrite else search_query
             calls = len(rows) * 3 * (1 if args.no_rewrite else 2)
             print(f"Retrieval: {len(rows)} questions x 3 languages ({calls} searches)…", flush=True)
             retrieval = score_retrieval(rows, lambda q: retrieve("ra", q, k=args.k), rewrite, k=args.k)
@@ -113,7 +77,7 @@ def main() -> None:
 
             print(f"Answers: {len(rows)} questions x 3 languages, each answered and checked "
                   f"(term meanings {'on' if get_settings().term_explain_enabled else 'off'})…", flush=True)
-            answers = score_answers(rows, lambda q, lang: _answer(q, lang, args.k),
+            answers = score_answers(rows, lambda q, lang: ra_answer(q, lang, args.k),
                                     lambda answer, sources: check_and_revise(
                                         answer, sources, revise_once=get_settings().claim_revise_enabled))
 

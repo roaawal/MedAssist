@@ -19,12 +19,11 @@ __pycache__/
 # Copyrighted publisher PDFs (mount them for a refresh that needs them)
 data/sources/files/
 
-# Not needed to run the app: evals, fine-tuning data, Kaggle bundles, trained models, tests
+# Not needed to run the app: evals, local fine-tuning files, Kaggle bundles, trained models, tests
 data/eval/
 data/finetuning/
 kaggle_*
 *.zip
 models/
 tests/
-requirements-train.txt
 docs/

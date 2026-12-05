@@ -1,10 +1,10 @@
-"""LangGraph consultation graph, shared by the General and RA specialist chats.
+"""LangGraph consultation graph, shared by the General chat and the specialist chats (RA, lung cancer).
 
     START → screen → load_context → triage ─┬─(emergency)→ emergency ─┬─→ retrieve → generate ──┐
                                             │                          ├─(self-harm)→ generate ──┤
                                             │                          └─(blocked)─────────────────┤
-                                            ├─(RA, General chat)→ handoff ───────────────────────┤
-                                            ├─(RA possible, General)→ generate ──────────────────┤ (screening)
+                                            ├─(RA or lung, General)→ handoff ────────────────────┤
+                                            ├─(RA/lung possible, General)→ generate ─────────────┤ (screening)
                                             ├─(small talk: hi, thanks, bye)→ generate ───────────┤ (no search)
                                             └─→ retrieve → generate ─────────────────────────────┴→ persist → END
 
@@ -42,13 +42,14 @@ from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, MODEL_B_PROMPT, RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, SEE_DOCTOR_PROMPT, SMALL_TALK, SMALL_TALK_PROMPT, TRIAGE_PROMPT,
-    TRIAGE_ROUTES,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, LUNG_MODE_PROMPT, LUNG_SCREENING_PROMPT,
+    RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, SEE_DOCTOR_PROMPT, SMALL_TALK, SMALL_TALK_PROMPT,
+    TRIAGE_PROMPT, TRIAGE_ROUTES,
 )
 from medassist.i18n import detect_language, response_language_instruction
 from medassist.llm import get_chat_model
 from medassist.observability import follow_up_config, run_config
-from medassist import colloquial
+from medassist import brands, colloquial
 from medassist import patient_intelligence as patient_intel
 from medassist.glossary_markup import TERMS_PROMPT, split_terms
 from medassist.rag.retriever import Source, format_context, retrieve
@@ -58,7 +59,12 @@ from medassist.tools.web_search import web_search
 
 log = logging.getLogger(__name__)
 
-Mode = Literal["general", "ra"]
+Mode = Literal["general", "ra", "lung"]
+SPECIALIST_MODES = ("ra", "lung")
+# Chat mode → the specialty its knowledge sources are filed under (data/sources/*_sources.csv "condition").
+SPECIALTY = {"ra": "rheumatoid_arthritis", "lung": "lung_cancer"}
+MODE_PROMPTS = {"general": GENERAL_MODE_PROMPT, "ra": RA_MODE_PROMPT, "lung": LUNG_MODE_PROMPT}
+SCREENING_PROMPTS = {"ra_possible": RA_SCREENING_PROMPT, "lung_possible": LUNG_SCREENING_PROMPT}
 
 
 class ChatState(TypedDict, total=False):
@@ -76,7 +82,8 @@ class ChatState(TypedDict, total=False):
     emergency: bool
     emergency_categories: list[str]
     prior_cues: list[str]
-    handoff_already_offered: bool
+    handoff_already_offered: bool  # the RA handoff (kept for older callers); all of them: handoffs_offered
+    handoffs_offered: list[str]
     emergency_unresolved: bool
     emergency_categories_active: list[str]
     route: str
@@ -134,6 +141,21 @@ def _document_line(d) -> str:
     return (d.extracted_text or "")[:800] or json.dumps(data, ensure_ascii=False)[:800]
 
 
+def _lung_document_line(d) -> str:
+    """One line per upload for the lung cancer chat: the report text, so pathology, biomarker and CT reports can be
+    explained. Scan images are never read."""
+    data = d.extracted_data or {}
+    if data.get("ra_use") == "image_not_read":
+        return "scan image, not read by MedAssist (ask for the written report)"
+    if data.get("error"):
+        return "could not be processed"
+    rad = data.get("radiology") or {}
+    summary = (f"radiology report ({rad.get('modality', '')} {rad.get('body_part', '')}): "
+               f"{rad.get('summary_en', '')}\n") if rad else ""
+    text = (d.extracted_text or "")[:3000]
+    return (summary + (f"Report text: {text}" if text else "")).strip() or json.dumps(data, ensure_ascii=False)[:800]
+
+
 def _load_memories(db, patient_id: int) -> tuple[list[str], dict]:
     """(long-term memory facts for the prompt, patient intelligence built from the wider memory window)."""
     s = get_settings()
@@ -152,13 +174,15 @@ def load_context(state: ChatState) -> ChatState:
     with session_scope() as db:
         patient = repo.get_patient(db, state["patient_id"])
         profile = repo.patient_profile_dict(patient) if patient else {}
+        if profile.get("current_medications"):  # brand names on the box → the usual generic name
+            profile["current_medications"] = brands.annotate(profile["current_medications"])
         profile["history"] = [f"{h.category}: {h.description}" for h in repo.list_history(db, state["patient_id"])[:20]]
         memories, intelligence = _load_memories(db, state["patient_id"])
         messages = repo.recent_messages(db, state["conversation_id"], 200)
         history = [{"role": m.role, "content": m.content} for m in messages[-s.session_history_turns * 2:]]
         # RA cues are saved with each answer, so they add up over the whole conversation, not just recent turns.
         prior_cues = sorted({c for m in messages for c in (m.flags or {}).get("ra_cues", []) if c in RA_CUE_LABELS})
-        handoff_already_offered = any((m.flags or {}).get("suggest_specialist") == "ra" for m in messages)
+        handoffs_offered = sorted({s for m in messages if (s := (m.flags or {}).get("suggest_specialist"))})
         emergency_messages = [m for m in messages if m.role == "assistant" and (m.flags or {}).get("emergency")]
         latest_emergency = emergency_messages[-1] if emergency_messages else None
         emergency_unresolved = bool(
@@ -171,9 +195,12 @@ def load_context(state: ChatState) -> ChatState:
             for d in repo.list_documents(db, state["patient_id"])[:8]:
                 docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {_document_line(d)}")
             docs.append(evidence.context_block(evidence.gather(db, state["patient_id"])))
+        elif state["mode"] == "lung":  # pathology, biomarker and CT reports, to be explained
+            for d in repo.list_documents(db, state["patient_id"])[:8]:
+                docs.append(f"{d.kind.value} '{d.filename}' ({d.uploaded_at:%Y-%m-%d}): {_lung_document_line(d)}")
     return {"profile": profile, "memories": memories, "patient_intelligence": intelligence,
             "history": history, "patient_docs": docs, "prior_cues": prior_cues,
-            "handoff_already_offered": handoff_already_offered,
+            "handoff_already_offered": "ra" in handoffs_offered, "handoffs_offered": handoffs_offered,
             "emergency_unresolved": emergency_unresolved,
             "emergency_categories_active": (
                 (latest_emergency.flags or {}).get("categories", []) if emergency_unresolved and latest_emergency else []
@@ -209,12 +236,10 @@ def _content_filtered(exc: Exception) -> bool:
     return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
 
 
-def triage_messages(question: str, history: list[dict], prior: list[str],
-                    short: bool = False) -> tuple[list[BaseMessage], str]:
-    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same.
-    short=True: Model B's short instructions (MODEL_B_PROMPT) instead of the full rules."""
-    hints = colloquial.hint_block(question)
-    system = (MODEL_B_PROMPT if short else TRIAGE_PROMPT) + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+def triage_messages(question: str, history: list[dict], prior: list[str]) -> tuple[list[BaseMessage], str]:
+    """(messages for the triage model, term hints)."""
+    hints = "\n".join(h for h in (colloquial.hint_block(question), brands.hint_block(question)) if h)
+    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
         f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
     return [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)], hints
 
@@ -251,7 +276,7 @@ def triage(state: ChatState, config: RunnableConfig) -> ChatState:
     # asks focused screening questions first.
     query = str(data.get("search_query") or "").strip()
     if not query:  # no model answer: search with the question plus the English terms we recognised
-        query = " ".join([question, *colloquial.english_terms(question)])
+        query = " ".join([question, *colloquial.english_terms(question), *brands.generic_names(question)])
     return {"route": route, "ra_cues": cues, "search_query": query, "term_hints": hints,
             "handoff_summary": str(data.get("summary") or "").strip(), "route_decided_by": decided_by}
 
@@ -280,12 +305,39 @@ HANDOFF_MESSAGES = {
 }
 
 
+LUNG_HANDOFF_MESSAGES = {
+    "en": (
+        "Based on what you've shared, continuing in the **Lung Cancer Specialist chat** may be useful. "
+        "This is not a diagnosis: the symptoms you described have many possible causes, and only a doctor's "
+        "examination and tests can tell. If you have not seen a doctor about them yet, please book a visit soon.\n\n"
+        "There you can ask about tests, results and treatment, and upload pathology, biomarker or CT reports to "
+        "have them explained in plain words. You can also continue here if you prefer general information."
+    ),
+    "ar": (
+        "بناءً على المعلومات اللي شاركتها، ممكن يكون من المفيد استكمال المتابعة في **محادثة أخصائي أورام الرئة**. "
+        "ده مش تشخيص: الأعراض دي ليها أسباب كتير، والطبيب بالكشف والفحوصات هو اللي يقدر يحدد. "
+        "لو ما كشفتش عليها لسه، احجز كشف قريب.\n\n"
+        "هناك تقدر تسأل عن الفحوصات والنتايج والعلاج، وترفع تقارير الباثولوجي أو التحاليل الجينية أو الأشعة "
+        "المقطعية علشان نشرحها لك بكلام بسيط. وتقدر كمان تكمّل الأسئلة العامة هنا لو ده أنسب لك."
+    ),
+}
+LUNG_HANDOFF_MESSAGES["ar-eg"] = LUNG_HANDOFF_MESSAGES["ar"]
+HANDOFF_MESSAGES_BY_MODE = {"ra": HANDOFF_MESSAGES, "lung": LUNG_HANDOFF_MESSAGES}
+
+
+def _specialist_route(route: str | None) -> str | None:
+    """'ra' → 'ra', 'lung' → 'lung'; other routes (including the *_possible screening ones) → None."""
+    return route if route in SPECIALIST_MODES else None
+
+
 def handoff(state: ChatState) -> ChatState:
-    """General chat only: no RA answer and no web search here; point the patient to the RA chat."""
+    """General chat only: no specialist answer and no web search here; point the patient to the specialist chat."""
+    specialty = _specialist_route(state.get("route")) or "ra"
+    messages = HANDOFF_MESSAGES_BY_MODE[specialty]
     return {
-        "answer": HANDOFF_MESSAGES.get(state["language"], HANDOFF_MESSAGES["en"]),
+        "answer": messages.get(state["language"], messages["en"]),
         "sources": [],
-        "flags": {"route": "ra", "suggest_specialist": "ra", "ra_cues": state.get("ra_cues", []),
+        "flags": {"route": specialty, "suggest_specialist": specialty, "ra_cues": state.get("ra_cues", []),
                   "handoff_summary": state.get("handoff_summary", ""), "language": state["language"]},
     }
 
@@ -320,8 +372,9 @@ def retrieve_node(state: ChatState) -> ChatState:
              state.get("mode"), sum(s.origin == "kb" for s in sources), need_web,
              int((time.perf_counter() - started) * 1000))
     out: ChatState = {"sources": [s.to_dict() for s in sources]}
-    if state["mode"] == "ra":
-        out["flags"] = {**(state.get("flags") or {}), "further_reading": _further_reading()}
+    if state["mode"] in SPECIALIST_MODES:
+        out["flags"] = {**(state.get("flags") or {}),
+                        "further_reading": _further_reading(specialty=SPECIALTY[state["mode"]])}
     return out
 
 
@@ -388,7 +441,7 @@ def _user_message(question: str, images: list[dict] | None = None) -> HumanMessa
 
 
 def generate(state: ChatState, config: RunnableConfig) -> ChatState:
-    mode_prompt = GENERAL_MODE_PROMPT if state["mode"] == "general" else RA_MODE_PROMPT
+    mode_prompt = MODE_PROMPTS[state["mode"]]
     flags = dict(state.get("flags") or {})
 
     route = state.get("route", "self_care")
@@ -401,8 +454,8 @@ def generate(state: ChatState, config: RunnableConfig) -> ChatState:
     elif state["mode"] == "general":
         flags["route"] = route
         flags["ra_cues"] = state.get("ra_cues", [])  # saved so cues add up across the conversation
-        if route == "ra_possible":
-            extra = RA_SCREENING_PROMPT
+        if route in SCREENING_PROMPTS:
+            extra = SCREENING_PROMPTS[route]
         elif route == "see_doctor":
             extra = SEE_DOCTOR_PROMPT
             flags["see_doctor"] = True
@@ -545,9 +598,13 @@ def _after_triage(state: ChatState) -> str:
     route = state.get("route")
     if state.get("emergency") or route == "emergency":  # fixed phrases or the model
         return "emergency"
-    if state["mode"] == "general" and route == "ra" and not state.get("handoff_already_offered"):
-        return "handoff"
-    if state["mode"] == "general" and route == "ra_possible":
+    if state["mode"] == "general" and (specialty := _specialist_route(route)):
+        offered = set(state.get("handoffs_offered") or [])
+        if state.get("handoff_already_offered"):
+            offered.add("ra")
+        if specialty not in offered:
+            return "handoff"
+    if state["mode"] == "general" and route in SCREENING_PROMPTS:
         return "generate"  # screening questions only: no knowledge-base or web search
     if route == SMALL_TALK:
         return "generate"  # a greeting or thanks: no search
@@ -607,18 +664,42 @@ HANDOFF_NO_SUMMARY = {"en": "you asked about joint symptoms or rheumatoid arthri
                       "ar": "سألت عن أعراض في المفاصل أو عن الروماتويد."}
 
 
-def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en", language: str | None = None) -> int:
-    """Start an RA conversation that opens with what the patient already said in the General chat.
+LUNG_HANDOFF_INTRO = {
+    "en": (
+        "**Carried over from your General chat:** {summary}\n\n"
+        "You can upload your pathology, biomarker (for example EGFR, ALK or PD-L1) or CT report with the + button "
+        "to have it explained in plain words, and ask about tests, treatment and side effects here."
+    ),
+    "ar": (
+        "**منقول من المحادثة العامة:** {summary}\n\n"
+        "تقدر ترفع تقرير الباثولوجي أو التحاليل الجينية (زي EGFR أو ALK أو PD-L1) أو تقرير الأشعة المقطعية "
+        "من زرار + علشان نشرحه لك بكلام بسيط، وتسأل هنا عن الفحوصات والعلاج والأعراض الجانبية."
+    ),
+}
+LUNG_HANDOFF_NO_SUMMARY = {"en": "you asked about chest symptoms or lung cancer.",
+                           "ar": "سألت عن أعراض في الصدر أو عن سرطان الرئة."}
+_INTROS = {"ra": (HANDOFF_INTRO, HANDOFF_NO_SUMMARY), "lung": (LUNG_HANDOFF_INTRO, LUNG_HANDOFF_NO_SUMMARY)}
+
+
+def open_specialist_conversation(mode: str, patient_id: int, summary: str, ui_lang: str = "en",
+                                 language: str | None = None) -> int:
+    """Start a specialist conversation ("ra" or "lung") that opens with what the patient said in the General chat.
 
     It opens in the language the patient wrote in (`language`, saved with the handoff). Handoffs saved before that
     fall back to the summary's language, then to the interface language."""
+    intro_by_lang, no_summary = _INTROS[mode]
     lang = "ar" if (language or (detect_language(summary) if summary else ui_lang)).startswith("ar") else "en"
     title = {"en": "From the General chat", "ar": "من المحادثة العامة"}[lang]
-    intro = HANDOFF_INTRO[lang].format(summary=summary or HANDOFF_NO_SUMMARY[lang])
+    intro = intro_by_lang[lang].format(summary=summary or no_summary[lang])
     with session_scope() as db:
-        conv = repo.create_conversation(db, patient_id, ChatType.ra, title=title)
+        conv = repo.create_conversation(db, patient_id, ChatType(mode), title=title)
         repo.add_message(db, conv.id, "assistant", intro, language=lang, flags={"handoff_intro": True})
         return conv.id
+
+
+def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en", language: str | None = None) -> int:
+    """The RA case of open_specialist_conversation (kept for existing callers)."""
+    return open_specialist_conversation("ra", patient_id, summary, ui_lang, language)
 
 
 

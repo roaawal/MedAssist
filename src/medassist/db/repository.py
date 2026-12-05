@@ -5,22 +5,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from medassist.db.models import (
-    AuditLog,
     Appointment,
+    AuditLog,
     ChatType,
+    ConsultationNote,
     Conversation,
     Doctor,
     DoctorAvailability,
-    DoctorTimeOff,
-    ConsultationNote,
-    Prescription,
     DoctorPatientAssignment,
     DoctorReport,
+    DoctorTimeOff,
     Document,
     MedicalHistoryEntry,
     Message,
     Patient,
     PatientMemory,
+    Prescription,
     User,
 )
 
@@ -65,22 +65,62 @@ def add_history(s: Session, patient_id: int, category: str, description: str, so
 
 
 # ---------- Memory ----------
-def recent_memories(s: Session, patient_id: int, limit: int) -> list[PatientMemory]:
+def recent_memories(s: Session, patient_id: int, limit: int, outdated: bool = False) -> list[PatientMemory]:
+    """Newest first. Current facts by default; outdated=True gives the ones the patient said are no longer true."""
+    status = PatientMemory.outdated_at.is_not(None) if outdated else PatientMemory.outdated_at.is_(None)
     return list(
         s.scalars(
             select(PatientMemory)
-            .where(PatientMemory.patient_id == patient_id)
-            .order_by(PatientMemory.created_at.desc())
+            .where(PatientMemory.patient_id == patient_id, status)
+            .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
             .limit(limit)
         )
     )
 
 
+def memories_for_prompt(s: Session, patient_id: int, limit: int, key_categories: tuple[str, ...],
+                        key_limit: int = 30) -> list[PatientMemory]:
+    """Current facts for the model: every allergy / medicine / diagnosis (up to key_limit), however old, then the
+    newest other facts up to `limit`."""
+    key = list(s.scalars(
+        select(PatientMemory)
+        .where(PatientMemory.patient_id == patient_id, PatientMemory.outdated_at.is_(None),
+               PatientMemory.category.in_(key_categories))
+        .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
+        .limit(key_limit)
+    ))
+    others = list(s.scalars(
+        select(PatientMemory)
+        .where(PatientMemory.patient_id == patient_id, PatientMemory.outdated_at.is_(None),
+               PatientMemory.category.not_in(key_categories))
+        .order_by(PatientMemory.created_at.desc(), PatientMemory.id.desc())
+        .limit(limit)
+    ))
+    return key + others
+
+
+def mark_memories_outdated(s: Session, patient_id: int, memory_ids: list[int]) -> int:
+    """Retire facts the patient said are no longer true. Only this patient's own facts can be touched."""
+    from medassist.db.models import utcnow
+
+    rows = list(s.scalars(select(PatientMemory).where(
+        PatientMemory.patient_id == patient_id, PatientMemory.id.in_(memory_ids or [-1]),
+        PatientMemory.outdated_at.is_(None))))
+    for row in rows:
+        row.outdated_at = utcnow()
+    return len(rows)
+
+
 def add_memories(s: Session, patient_id: int, facts: list[dict], conversation_id: int | None) -> None:
-    existing = {m.fact.strip().lower() for m in recent_memories(s, patient_id, 500)}
+    current = {m.fact.strip().lower() for m in recent_memories(s, patient_id, 500)}
+    retired = {m.fact.strip().lower(): m for m in recent_memories(s, patient_id, 500, outdated=True)}
     for f in facts:
         text = (f.get("fact") or "").strip()
-        if text and text.lower() not in existing:
+        if not text or text.lower() in current:
+            continue
+        if text.lower() in retired:  # true again (e.g. restarted a medicine): bring the old fact back
+            retired[text.lower()].outdated_at = None
+        else:
             s.add(
                 PatientMemory(
                     patient_id=patient_id,
@@ -89,7 +129,7 @@ def add_memories(s: Session, patient_id: int, facts: list[dict], conversation_id
                     source_conversation_id=conversation_id,
                 )
             )
-            existing.add(text.lower())
+        current.add(text.lower())
 
 
 # ---------- Conversations ----------
@@ -166,7 +206,7 @@ def audit(s: Session, actor_user_id: int, action: str, patient_id: int | None = 
     s.add(AuditLog(actor_user_id=actor_user_id, patient_id=patient_id, action=action, detail=detail))
 
 
-# ---------- Doctor directory and appointments ----------
+# ---------------- doctors: appointments, availability, notes, prescriptions (from commit 92dcc9a) ----------------
 def search_assigned_patients(s: Session, doctor_id: int, query: str) -> list[Patient]:
     """Search only patients this doctor is authorized to access."""
     from sqlalchemy import or_
@@ -267,8 +307,10 @@ def available_doctor_slots(s: Session, doctor_id: int, day):
                 conflict = s.scalar(select(Appointment.id).where(
                     Appointment.doctor_id == doctor_id,
                     Appointment.status.in_(["pending", "confirmed"]),
+                    # Overlap with a 30-minute booking: it starts before this slot ends and ends after it starts
+                    # (">" not ">=": a 10:00 booking ends at 10:30, so the 10:30 slot stays free).
                     Appointment.scheduled_at < slot_end,
-                    Appointment.scheduled_at >= cursor - timedelta(minutes=30),
+                    Appointment.scheduled_at > cursor - timedelta(minutes=30),
                 ).limit(1))
                 if not conflict:
                     slots.append(cursor)
@@ -292,9 +334,7 @@ def create_appointment(s: Session, patient_id: int, doctor_id: int, scheduled_at
     )
     s.add(appointment)
     s.flush()
-    patient = s.get(Patient, patient_id)
-    if patient:
-        assign_patient(s, doctor, patient)
+    # No access to the patient's records yet: it is granted when the doctor confirms (update_appointment_status).
     return appointment
 
 
@@ -339,6 +379,7 @@ def list_prescriptions(s: Session, doctor_id: int, patient_id: int) -> list[Pres
     return list(s.scalars(select(Prescription).where(
         Prescription.doctor_id == doctor_id, Prescription.patient_id == patient_id
     ).order_by(Prescription.created_at.desc())))
+
 
 def doctor_appointments(s: Session, doctor_id: int, statuses: list[str] | None = None) -> list[Appointment]:
     stmt = select(Appointment).where(Appointment.doctor_id == doctor_id)

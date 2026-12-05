@@ -42,6 +42,20 @@ def is_rtl(lang: str) -> bool:
 
 UI: dict[str, dict[str, str]] = {
     "app_title": {"en": "MedAssist", "ar": "ميد أسيست"},
+    # sidebar navigation (app.py)
+    "nav_home": {"en": "Home", "ar": "الرئيسية"},
+    "nav_general": {"en": "General Chat", "ar": "المحادثة العامة"},
+    "nav_specialists": {"en": "Specialist chats", "ar": "المحادثات المتخصصة"},
+    "nav_ra": {"en": "Rheumatoid Arthritis", "ar": "الروماتويد"},
+    "nav_lung": {"en": "Lung Cancer", "ar": "سرطان الرئة"},
+    "nav_my_health": {"en": "My health", "ar": "صحتي"},
+    "nav_profile": {"en": "Profile", "ar": "ملفي"},
+    "nav_results": {"en": "My Results", "ar": "نتائجي"},
+    "nav_report": {"en": "Doctor Report", "ar": "تقرير الطبيب"},
+    "nav_hospitals": {"en": "Hospitals", "ar": "المستشفيات"},
+    "nav_admin": {"en": "Admin", "ar": "الإدارة"},
+    "nav_doctor": {"en": "Doctor", "ar": "الطبيب"},
+    "nav_kb": {"en": "Knowledge Base", "ar": "قاعدة المعرفة"},
     "welcome_heading": {"en": "Health guidance, made clearer", "ar": "إرشاد صحي أوضح وأسهل"},
     "welcome_subtitle": {
         "en": "Ask a health question, prepare for a doctor visit, or keep your records together.",
@@ -57,18 +71,6 @@ UI: dict[str, dict[str, str]] = {
     "home_ra_desc": {
         "en": "Discuss rheumatoid arthritis symptoms, treatment, and care.",
         "ar": "ناقش أعراض الروماتويد وعلاجه والرعاية المرتبطة به.",
-    },
-    "home_profile_desc": {
-        "en": "Review your health details, history, and saved information.",
-        "ar": "راجع بياناتك الصحية وتاريخك والمعلومات المحفوظة.",
-    },
-    "home_report_desc": {
-        "en": "Prepare a concise summary to take to your next appointment.",
-        "ar": "جهّز ملخصًا موجزًا لموعدك الطبي القادم.",
-    },
-    "home_hospitals_desc": {
-        "en": "Find nearby hospitals and emergency facilities.",
-        "ar": "ابحث عن المستشفيات ومرافق الطوارئ القريبة.",
     },
     "appointments": {"en": "Appointments", "ar": "المواعيد الطبية"},
     "appointments_desc": {"en": "Book and manage doctor appointments.", "ar": "احجز مواعيد الأطباء وتابعها."},
@@ -88,7 +90,22 @@ UI: dict[str, dict[str, str]] = {
         "en": "Manage your weekly working hours, booking slots, and time off.",
         "ar": "أدر ساعات العمل الأسبوعية ومواعيد الحجز والإجازات.",
     },
-    "doctor_portal": {"en": "Doctor Portal", "ar": "بوابة الطبيب"},
+    "home_lung_desc": {
+        "en": "Lung cancer tests, reports, treatment and side effects, explained.",
+        "ar": "شرح فحوصات سرطان الرئة وتقاريره وعلاجه وأعراضه الجانبية.",
+    },
+    "home_profile_desc": {
+        "en": "Review your health details, history, and saved information.",
+        "ar": "راجع بياناتك الصحية وتاريخك والمعلومات المحفوظة.",
+    },
+    "home_report_desc": {
+        "en": "Prepare a concise summary to take to your next appointment.",
+        "ar": "جهّز ملخصًا موجزًا لموعدك الطبي القادم.",
+    },
+    "home_hospitals_desc": {
+        "en": "Find nearby hospitals and emergency facilities.",
+        "ar": "ابحث عن المستشفيات ومرافق الطوارئ القريبة.",
+    },
     "home_doctor_desc": {
         "en": "Review assigned patient records and consultations.",
         "ar": "راجع سجلات المرضى المعيّنين والاستشارات.",
@@ -115,6 +132,7 @@ UI: dict[str, dict[str, str]] = {
     "logout": {"en": "Sign out", "ar": "تسجيل الخروج"},
     "general_chat": {"en": "General Medical Chat", "ar": "المحادثة الطبية العامة"},
     "ra_chat": {"en": "Rheumatoid Arthritis Specialist", "ar": "أخصائي الروماتويد"},
+    "lung_chat": {"en": "Lung Cancer Specialist", "ar": "أخصائي أورام الرئة"},
     "new_chat": {"en": "New consultation", "ar": "استشارة جديدة"},
     "chat_history": {"en": "Recent conversations", "ar": "المحادثات الأخيرة"},
     "ask": {"en": "Describe your symptoms or ask a question…", "ar": "اوصف الأعراض أو اسأل سؤالك…"},
@@ -126,9 +144,10 @@ UI: dict[str, dict[str, str]] = {
     "joint_map_mark_as": {"en": "Mark joints as", "ar": "حدّد المفصل على أنه"},
     "joint_tender": {"en": "Tender / painful", "ar": "مؤلم عند اللمس / مؤلم"},
     "joint_swollen": {"en": "Swollen", "ar": "متورم"},
+    "joint_both": {"en": "Both", "ar": "الاثنين معًا"},
     "joint_map_legend": {
-        "en": "Blue = tender, orange = swollen, purple = both. Select each finding separately to mark both.",
-        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = كلاهما. اختر كل عرض على حدة لتحديد الاثنين.",
+        "en": "Blue = tender, orange = swollen, purple = both. Choose \"Both\" to mark a joint that is painful and swollen.",
+        "ar": "الأزرق = مؤلم، البرتقالي = متورم، البنفسجي = الاثنين معًا. اختر \"الاثنين معًا\" لتحديد مفصل مؤلم ومتورم.",
     },
     "joint_map_clear": {"en": "Clear joint marks", "ar": "مسح تحديد المفاصل"},
     "joint_map_empty": {"en": "No joints marked yet.", "ar": "لم يتم تحديد أي مفصل بعد."},

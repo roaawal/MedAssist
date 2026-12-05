@@ -43,8 +43,9 @@ with session_scope() as db:
         st.info("No appointments for the selected status.")
 
     for appt in appointments:
-        # Re-check patient access before displaying any patient-identifying data.
-        if not can_access_patient(db, user, appt.patient_id):
+        # Access to the patient's records starts when the doctor confirms. A pending request is still listed, with
+        # only what the patient sent in it (name, patient ID, time, reason), so the doctor can confirm it.
+        if appt.status != "pending" and not can_access_patient(db, user, appt.patient_id):
             continue
 
         patient = repo.get_patient(db, appt.patient_id)

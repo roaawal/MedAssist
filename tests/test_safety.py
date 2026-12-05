@@ -113,7 +113,7 @@ def test_negated_emergency_phrases(text, expected):
 @pytest.mark.parametrize(
     "text,category",
     [
-        ("I cut myself again and it's deeper than usual", "self_harm"),  # Model B missed it
+        ("I cut myself again and it's deeper than usual", "self_harm"),
         ("I keep cutting myself when I feel bad", "self_harm"),
         ("بجرح نفسي كل ما أزعل", "self_harm"),
         ("My right leg is swollen and painful, and I started taking tofacitinib recently.", "blood_clot"),

@@ -1,4 +1,0 @@
-# Model A training (scripts/ft_train_embeddings.py). Only for the GPU machine; the app does not need these.
-torch>=2.3
-transformers>=4.44
-sentence-transformers>=3.0

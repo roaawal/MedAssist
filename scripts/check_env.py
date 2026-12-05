@@ -1,7 +1,7 @@
 """Check .env: which services are configured, and (with --ping) whether each one actually answers.
 
     python scripts/check_env.py          # settings only, no network
-    python scripts/check_env.py --ping   # also connect to Postgres and every Azure service (tiny, ~free calls)
+    python scripts/check_env.py --ping   # also connect to the database and every Azure service (tiny, ~free calls)
 
 Never prints keys or connection strings.
 """
@@ -31,8 +31,16 @@ def placeholder(v: str) -> bool:
 
 def static_checks(s) -> None:
     print("Settings")
-    db = s.database_url
-    line(OK, "Database", "Postgres" if db.startswith("postgresql") else "SQLite (local file)")
+    if s.azure_sql_server:
+        if placeholder(s.azure_sql_server):
+            line(FAIL, "Database", "AZURE_SQL_SERVER still a placeholder")
+        elif not (s.azure_sql_database and s.azure_sql_user and s.azure_sql_password):
+            line(FAIL, "Database", "Azure SQL: AZURE_SQL_DATABASE, AZURE_SQL_USER or AZURE_SQL_PASSWORD is empty")
+        else:
+            line(OK, "Database", f"Azure SQL ({s.azure_sql_server}/{s.azure_sql_database})")
+    else:
+        db = s.database_url
+        line(OK, "Database", "Postgres" if db.startswith("postgresql") else "SQLite (local file)")
 
     if placeholder(s.azure_openai_endpoint) or not s.azure_openai_endpoint:
         line(FAIL, "Azure OpenAI", "AZURE_OPENAI_ENDPOINT still a placeholder")
@@ -95,8 +103,10 @@ def network_checks(s) -> None:
     print("\nConnections")
 
     def db():
-        from sqlalchemy import create_engine, text
-        with create_engine(s.database_url).connect() as c:
+        from sqlalchemy import text
+
+        from medassist.db.session import get_engine
+        with get_engine().connect() as c:
             c.execute(text("select 1"))
         return "connected"
     ping("Database", db)

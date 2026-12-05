@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import streamlit as st  # noqa: E402
 
+from medassist import brands  # noqa: E402
 from medassist.db import repository as repo  # noqa: E402
 from medassist.db.models import Role  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
@@ -33,6 +34,11 @@ with session_scope() as db:
             p.date_of_birth, p.sex, p.city = dob, sex or None, city or None
             p.allergies, p.chronic_conditions, p.current_medications = _split(allergies), _split(conditions), _split(meds)
             st.success("Saved")
+    # Brand names patients know from the box, shown with the usual generic name (the list is not yet pharmacist-checked).
+    recognised = [m for m in brands.annotate(p.current_medications or []) if "(usually " in m]
+    if recognised:
+        st.caption("Recognised brands: " + "; ".join(recognised)
+                   + ". Confirm the active ingredient with your pharmacist; strengths and combinations differ.")
 
     st.subheader("Medical history")
     with st.form("history", clear_on_submit=True):
