@@ -42,6 +42,19 @@ def is_rtl(lang: str) -> bool:
 
 UI: dict[str, dict[str, str]] = {
     "app_title": {"en": "MedAssist", "ar": "ميد أسيست"},
+    # sidebar navigation (app.py)
+    "nav_home": {"en": "Home", "ar": "الرئيسية"},
+    "nav_general": {"en": "General Chat", "ar": "المحادثة العامة"},
+    "nav_specialists": {"en": "Specialist chats", "ar": "المحادثات المتخصصة"},
+    "nav_ra": {"en": "Rheumatoid Arthritis", "ar": "الروماتويد"},
+    "nav_lung": {"en": "Lung Cancer", "ar": "سرطان الرئة"},
+    "nav_my_health": {"en": "My health", "ar": "صحتي"},
+    "nav_profile": {"en": "Profile", "ar": "ملفي"},
+    "nav_results": {"en": "My Results", "ar": "نتائجي"},
+    "nav_report": {"en": "Doctor Report", "ar": "تقرير الطبيب"},
+    "nav_hospitals": {"en": "Hospitals", "ar": "المستشفيات"},
+    "nav_admin": {"en": "Admin", "ar": "الإدارة"},
+    "nav_kb": {"en": "Knowledge Base", "ar": "قاعدة المعرفة"},
     "welcome_heading": {"en": "Health guidance, made clearer", "ar": "إرشاد صحي أوضح وأسهل"},
     "welcome_subtitle": {
         "en": "Ask a health question, prepare for a doctor visit, or keep your records together.",
@@ -57,6 +70,10 @@ UI: dict[str, dict[str, str]] = {
     "home_ra_desc": {
         "en": "Discuss rheumatoid arthritis symptoms, treatment, and care.",
         "ar": "ناقش أعراض الروماتويد وعلاجه والرعاية المرتبطة به.",
+    },
+    "home_lung_desc": {
+        "en": "Lung cancer tests, reports, treatment and side effects, explained.",
+        "ar": "شرح فحوصات سرطان الرئة وتقاريره وعلاجه وأعراضه الجانبية.",
     },
     "home_profile_desc": {
         "en": "Review your health details, history, and saved information.",
@@ -96,6 +113,7 @@ UI: dict[str, dict[str, str]] = {
     "logout": {"en": "Sign out", "ar": "تسجيل الخروج"},
     "general_chat": {"en": "General Medical Chat", "ar": "المحادثة الطبية العامة"},
     "ra_chat": {"en": "Rheumatoid Arthritis Specialist", "ar": "أخصائي الروماتويد"},
+    "lung_chat": {"en": "Lung Cancer Specialist", "ar": "أخصائي أورام الرئة"},
     "new_chat": {"en": "New consultation", "ar": "استشارة جديدة"},
     "chat_history": {"en": "Recent conversations", "ar": "المحادثات الأخيرة"},
     "ask": {"en": "Describe your symptoms or ask a question…", "ar": "اوصف الأعراض أو اسأل سؤالك…"},

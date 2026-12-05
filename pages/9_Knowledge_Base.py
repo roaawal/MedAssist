@@ -10,21 +10,21 @@ from sqlalchemy import select  # noqa: E402
 from medassist.db.models import KnowledgeDocument, KnowledgeSource, ReviewStatus, Role  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
 from medassist.kb.index import kb_for  # noqa: E402
-from medassist.kb.registry import load_registry  # noqa: E402
-from medassist.kb.runner import DEFAULT_REGISTRY, embeddings_configured, run_refresh  # noqa: E402
+from medassist.kb.registry import load_all_registries  # noqa: E402
+from medassist.kb.runner import embeddings_configured, run_refresh  # noqa: E402
 from medassist.ui import require_role, setup_page  # noqa: E402
 
 lang = setup_page("knowledge_base")
 user = require_role(lang, Role.admin)
 
 st.caption(
-    "Curated sources come from data/sources/ra_sources.csv. Public-domain sources go live automatically; "
+    "Curated sources come from data/sources/*_sources.csv (RA, lung cancer). Public-domain sources go live automatically; "
     "'verify' sources wait for review below; copyrighted sources are only linked, never stored."
 )
 
 # ---------------- refresh ----------------
 st.subheader("Refresh")
-codes_all = [s.code for s in load_registry(DEFAULT_REGISTRY)]
+codes_all = [s.code for s in load_all_registries()]
 c1, c2, c3 = st.columns([3, 1, 1])
 picked = c1.multiselect("Sources (empty = all)", codes_all)
 force = c2.checkbox("Ignore schedule", value=bool(picked), help="Re-check even if the refresh interval has not passed")

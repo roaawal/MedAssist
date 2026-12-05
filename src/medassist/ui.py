@@ -50,18 +50,24 @@ def setup_page(title_key: str) -> str:
     if pending_lang in {"en", "ar"}:
         lang = pending_lang
         st.session_state["ui_lang"] = lang
-    if "ui_language_choice" not in st.session_state:
-        st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
+    # "ui_lang" is the one record of the language. The switch is set from it on every page, because Streamlit forgets
+    # a widget's value when the patient moves to another page; a click is copied back by the callback, which runs
+    # before the page (and app.py's navigation) is drawn.
+    st.session_state["ui_language_choice"] = "English" if lang == "en" else "العربية"
+
+    def _language_picked() -> None:
+        choice = st.session_state.get("ui_language_choice")
+        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
+            st.session_state["ui_lang"] = "en" if choice == "English" else "ar"
+
     with st.sidebar:
         st.markdown("### :material/health_and_safety: MedAssist")
-        choice = st.segmented_control(
+        st.segmented_control(
             t("language", lang), ["English", "العربية"],
             key="ui_language_choice", label_visibility="collapsed",
             required=True,  # clicking the selected option again must not clear it
+            on_change=_language_picked,
         )
-        if choice in ("English", "العربية"):  # anything else (e.g. no selection) keeps the current language
-            lang = "en" if choice == "English" else "ar"
-        st.session_state["ui_lang"] = lang
         st.caption(t("welcome_subtitle", lang))
         user = current_user()
         if user:
@@ -74,6 +80,7 @@ def setup_page(title_key: str) -> str:
         "app_title": ":material/health_and_safety:",
         "general_chat": ":material/chat:",
         "ra_chat": ":material/medical_information:",
+        "lung_chat": ":material/pulmonology:",
         "profile": ":material/person:",
         "report": ":material/description:",
         "hospitals": ":material/local_hospital:",
@@ -509,18 +516,33 @@ def render_evidence(patient_id: int, lang: str) -> None:
         st.caption(t("evidence_note", lang))
 
 
-def _continue_in_ra_chat(patient_id: int, flags: dict, lang: str, key: str) -> None:
-    """Button that opens a new RA conversation carrying the summary of what was said in the General chat."""
-    from medassist.graphs.chat import open_ra_conversation
+# Specialist chat → (page, handoff card text, button text); English and Arabic.
+SPECIALIST_PAGES = {
+    "ra": ("pages/2_RA_Specialist.py",
+           ("You can continue with the RA Specialist chat. Your summary will be carried over.",
+            "يمكنك استكمال المحادثة مع أخصائي الروماتيزم، وسيتم نقل ملخص الأعراض والإجابات السابقة."),
+           ("Continue in the RA Specialist chat", "متابعة في محادثة أخصائي الروماتيزم")),
+    "lung": ("pages/6_Lung_Cancer.py",
+             ("You can continue with the Lung Cancer Specialist chat. Your summary will be carried over.",
+              "يمكنك استكمال المحادثة مع أخصائي أورام الرئة، وسيتم نقل ملخص الأعراض والإجابات السابقة."),
+             ("Continue in the Lung Cancer Specialist chat", "متابعة في محادثة أخصائي أورام الرئة")),
+}
 
-    button_label = _tx("handoff_continue", lang, "Continue in the RA Specialist chat", "متابعة في محادثة أخصائي الروماتيزم")
+
+def _continue_in_specialist_chat(specialty: str, patient_id: int, flags: dict, lang: str, key: str) -> None:
+    """Button that opens a new specialist conversation carrying the summary of what was said in the General chat."""
+    from medassist.graphs.chat import open_specialist_conversation
+
+    page, _hint, (label_en, label_ar) = SPECIALIST_PAGES[specialty]
+    button_label = (_tx("handoff_continue", lang, label_en, label_ar) if specialty == "ra"
+                    else (label_ar if lang.startswith("ar") else label_en))
     if st.button(button_label, key=f"handoff-{key}", type="primary", icon=":material/arrow_forward:"):
-        opened = st.session_state.setdefault("ra_handoffs", {})  # one RA conversation per handoff answer
+        opened = st.session_state.setdefault(f"{specialty}_handoffs", {})  # one conversation per handoff answer
         if key not in opened:
-            opened[key] = open_ra_conversation(patient_id, flags.get("handoff_summary", ""), lang,
-                                               language=flags.get("language"))
-        st.session_state["conversation_id_ra"] = opened[key]
-        st.switch_page("pages/2_RA_Specialist.py")
+            opened[key] = open_specialist_conversation(specialty, patient_id, flags.get("handoff_summary", ""), lang,
+                                                       language=flags.get("language"))
+        st.session_state[f"conversation_id_{specialty}"] = opened[key]
+        st.switch_page(page)
 
 
 def render_claim_check(check: dict | None, lang: str) -> None:
@@ -580,17 +602,18 @@ def render_flags(flags: dict | None, lang: str, key: str = "", patient_id: int |
         with st.expander("🔗 " + ("قراءات إضافية" if lang.startswith("ar") else "Further reading")):
             for r in flags["further_reading"]:
                 st.markdown(f"- [{r['title']}]({r['url']}) — {r['publisher']}")
-    if flags.get("suggest_specialist") == "ra" and show_specialist:
+    specialty = flags.get("suggest_specialist")
+    if specialty in SPECIALIST_PAGES and show_specialist:
+        page, (hint_en, hint_ar), _button = SPECIALIST_PAGES[specialty]
         with st.container(border=True):
-            hint = _tx("handoff_hint", lang,
-                       "You can continue with the RA Specialist chat. Your summary will be carried over.",
-                       "يمكنك استكمال المحادثة مع أخصائي الروماتيزم، وسيتم نقل ملخص الأعراض والإجابات السابقة.")
+            hint = (_tx("handoff_hint", lang, hint_en, hint_ar) if specialty == "ra"
+                    else (hint_ar if lang.startswith("ar") else hint_en))
             st.markdown(f"**:material/medical_information: {hint}**")
             try:
                 if patient_id and key:
-                    _continue_in_ra_chat(patient_id, flags, lang, key)
+                    _continue_in_specialist_chat(specialty, patient_id, flags, lang, key)
                 else:
-                    st.page_link("pages/2_RA_Specialist.py", label=t("ra_chat", lang))
+                    st.page_link(page, label=t(f"{specialty}_chat", lang))
             except Exception:  # page registry unavailable (e.g. page rendered on its own); the hint above still shows
                 pass
 
@@ -802,7 +825,7 @@ def _render_joint_map(conversation_id: int, lang: str, open_key: str | None = No
 
 
 def render_chat(mode: str, lang: str) -> None:
-    """Chat UI shared by the General and RA pages."""
+    """Chat UI shared by the General, RA and lung cancer pages."""
     from medassist.db import repository as repo
     from medassist.db.session import session_scope
     from medassist.graphs.chat import run_chat
@@ -853,8 +876,9 @@ def render_chat(mode: str, lang: str) -> None:
 
     conversation_id = st.session_state[state_key]
     st.caption(t("disclaimer", lang))
-    if mode == "ra":  # saved records are listed here; new files are added from the composer's + menu
+    if mode in ("ra", "lung"):  # saved records are listed here; new files are added from the composer's + menu
         _render_patient_upload(user.patient_id, lang, mode, allow_upload=False)
+    if mode == "ra":
         render_evidence(user.patient_id, lang)
 
     with session_scope() as db:
@@ -864,7 +888,7 @@ def render_chat(mode: str, lang: str) -> None:
     # Historical handoff messages remain in the transcript, but only the newest one
     # gets an actionable card. This avoids repeating the same specialist button.
     handoff_ids = [mid for mid, role, _content, _cites, flags in history
-                   if role == "assistant" and flags.get("suggest_specialist") == "ra"]
+                   if role == "assistant" and flags.get("suggest_specialist")]
     latest_handoff_id = max(handoff_ids) if handoff_ids else None
     sent_images = st.session_state.get(f"chat_sent_images_{conversation_id}", {})
     for message_id, role, content, cites, flags in history:
@@ -901,7 +925,8 @@ def render_chat(mode: str, lang: str) -> None:
     if sending:  # the files go with this message: the + menu starts empty now, not one click later
         st.session_state[upload_counter_key] = st.session_state.get(upload_counter_key, 0) + 1
     upload_counter = st.session_state.setdefault(upload_counter_key, 0)
-    saves_files = mode == "ra"  # the RA chat keeps attachments in the patient's records; General only reads them once
+    # The specialist chats keep attachments in the patient's records; General only reads them once.
+    saves_files = mode in ("ra", "lung")
 
     tools_slot = st.container(key="chat-tools")  # joint-map button; filled in after the + menu ran
 

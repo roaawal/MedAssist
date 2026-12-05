@@ -1,4 +1,8 @@
-"""Relational data model (PostgreSQL in prod, SQLite for local dev/tests)."""
+"""Relational data model (Azure SQL or PostgreSQL in prod, SQLite for local dev/tests).
+
+Text columns are Unicode / UnicodeText: NVARCHAR on SQL Server, so Arabic is stored correctly; on PostgreSQL and
+SQLite they are the same VARCHAR / TEXT as before. URL and hash columns stay String (VARCHAR) because they are
+indexed and SQL Server limits an index key to 1700 bytes."""
 from __future__ import annotations
 
 import enum
@@ -14,7 +18,8 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
-    Text,
+    Unicode,
+    UnicodeText,
     UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -41,6 +46,7 @@ class Role(str, enum.Enum):
 class ChatType(str, enum.Enum):
     general = "general"
     ra = "ra"
+    lung = "lung"  # lung cancer specialist
 
 
 class DocumentKind(str, enum.Enum):
@@ -65,11 +71,11 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
-    full_name: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(Unicode(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(Unicode(255))
+    full_name: Mapped[str] = mapped_column(Unicode(255))
     role: Mapped[Role] = mapped_column(Enum(Role))
-    preferred_language: Mapped[str] = mapped_column(String(8), default="en")
+    preferred_language: Mapped[str] = mapped_column(Unicode(8), default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     patient: Mapped["Patient | None"] = relationship(back_populates="user", uselist=False)
@@ -80,11 +86,11 @@ class Patient(Base):
     __tablename__ = "patients"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    patient_code: Mapped[str] = mapped_column(String(16), unique=True, index=True, default=new_patient_code)
+    patient_code: Mapped[str] = mapped_column(Unicode(16), unique=True, index=True, default=new_patient_code)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
     date_of_birth: Mapped[date | None] = mapped_column(Date)
-    sex: Mapped[str | None] = mapped_column(String(16))
-    city: Mapped[str | None] = mapped_column(String(128))
+    sex: Mapped[str | None] = mapped_column(Unicode(16))
+    city: Mapped[str | None] = mapped_column(Unicode(128))
     allergies: Mapped[list] = mapped_column(JSON, default=list)
     chronic_conditions: Mapped[list] = mapped_column(JSON, default=list)
     current_medications: Mapped[list] = mapped_column(JSON, default=list)
@@ -103,8 +109,8 @@ class Doctor(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
-    specialty: Mapped[str] = mapped_column(String(128), default="General Practice")
-    license_number: Mapped[str | None] = mapped_column(String(64))
+    specialty: Mapped[str] = mapped_column(Unicode(128), default="General Practice")
+    license_number: Mapped[str | None] = mapped_column(Unicode(64))
 
     user: Mapped[User] = relationship(back_populates="doctor")
 
@@ -126,10 +132,10 @@ class MedicalHistoryEntry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
-    category: Mapped[str] = mapped_column(String(64))  # diagnosis, surgery, family, lifestyle, symptom...
-    description: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Unicode(64))  # diagnosis, surgery, family, lifestyle, symptom...
+    description: Mapped[str] = mapped_column(UnicodeText)
     onset_date: Mapped[date | None] = mapped_column(Date)
-    source: Mapped[str] = mapped_column(String(32), default="patient")  # patient | doctor | ai_extracted
+    source: Mapped[str] = mapped_column(Unicode(32), default="patient")  # patient | doctor | ai_extracted
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     patient: Mapped[Patient] = relationship(back_populates="history")
@@ -142,8 +148,8 @@ class PatientMemory(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
-    fact: Mapped[str] = mapped_column(Text)
-    category: Mapped[str] = mapped_column(String(64), default="general")
+    fact: Mapped[str] = mapped_column(UnicodeText)
+    category: Mapped[str] = mapped_column(Unicode(64), default="general")
     source_conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Set when the patient later said this is no longer true (kept, not deleted, so the record stays auditable).
@@ -158,7 +164,7 @@ class Conversation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
     chat_type: Mapped[ChatType] = mapped_column(Enum(ChatType))
-    title: Mapped[str] = mapped_column(String(255), default="New consultation")
+    title: Mapped[str] = mapped_column(Unicode(255), default="New consultation")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     patient: Mapped[Patient] = relationship(back_populates="conversations")
@@ -172,9 +178,9 @@ class Message(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
-    role: Mapped[str] = mapped_column(String(16))  # user | assistant
-    content: Mapped[str] = mapped_column(Text)
-    language: Mapped[str | None] = mapped_column(String(8))
+    role: Mapped[str] = mapped_column(Unicode(16))  # user | assistant
+    content: Mapped[str] = mapped_column(UnicodeText)
+    language: Mapped[str | None] = mapped_column(Unicode(8))
     citations: Mapped[list] = mapped_column(JSON, default=list)
     flags: Mapped[dict] = mapped_column(JSON, default=dict)  # emergency, specialist_referral, trace_id...
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -188,11 +194,11 @@ class Document(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
     kind: Mapped[DocumentKind] = mapped_column(Enum(DocumentKind))
-    filename: Mapped[str] = mapped_column(String(255))
-    content_type: Mapped[str] = mapped_column(String(128))
+    filename: Mapped[str] = mapped_column(Unicode(255))
+    content_type: Mapped[str] = mapped_column(Unicode(128))
     storage_uri: Mapped[str] = mapped_column(String(1024))
     status: Mapped[ProcessingStatus] = mapped_column(Enum(ProcessingStatus), default=ProcessingStatus.uploaded)
-    extracted_text: Mapped[str | None] = mapped_column(Text)
+    extracted_text: Mapped[str | None] = mapped_column(UnicodeText)
     extracted_data: Mapped[dict] = mapped_column(JSON, default=dict)  # structured labs, findings...
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -206,13 +212,13 @@ class LabResult(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), index=True)
-    test_code: Mapped[str | None] = mapped_column(String(32), index=True)  # standard name (crp, anti_ccp...) or None
-    test_name: Mapped[str] = mapped_column(String(255))                    # as written on the report
-    value_text: Mapped[str] = mapped_column(String(64))
+    test_code: Mapped[str | None] = mapped_column(Unicode(32), index=True)  # standard name (crp, anti_ccp...) or None
+    test_name: Mapped[str] = mapped_column(Unicode(255))                    # as written on the report
+    value_text: Mapped[str] = mapped_column(Unicode(64))
     value_num: Mapped[float | None] = mapped_column(Float)
-    unit: Mapped[str] = mapped_column(String(32), default="")
-    reference_range: Mapped[str] = mapped_column(String(64), default="")
-    flag: Mapped[str] = mapped_column(String(16), default="unknown")       # high | low | normal | unknown
+    unit: Mapped[str] = mapped_column(Unicode(32), default="")
+    reference_range: Mapped[str] = mapped_column(Unicode(64), default="")
+    flag: Mapped[str] = mapped_column(Unicode(16), default="unknown")       # high | low | normal | unknown
     taken_on: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -232,8 +238,8 @@ class DoctorReport(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
-    language: Mapped[str] = mapped_column(String(8), default="en")
-    content_markdown: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(Unicode(8), default="en")
+    content_markdown: Mapped[str] = mapped_column(UnicodeText)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     patient: Mapped[Patient] = relationship(back_populates="reports")
@@ -247,8 +253,8 @@ class AuditLog(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     patient_id: Mapped[int | None] = mapped_column(ForeignKey("patients.id"), index=True)
-    action: Mapped[str] = mapped_column(String(64))
-    detail: Mapped[str | None] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Unicode(64))
+    detail: Mapped[str | None] = mapped_column(UnicodeText)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -271,21 +277,21 @@ class KnowledgeSource(Base):
     __tablename__ = "kb_sources"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    source_code: Mapped[str] = mapped_column(String(32), unique=True, index=True)  # e.g. S005
-    specialty: Mapped[str] = mapped_column(String(64), index=True)                 # rheumatoid_arthritis
-    tier: Mapped[str] = mapped_column(String(32))                                  # patient | clinical | tests | drug_label
-    title: Mapped[str] = mapped_column(String(512))
-    publisher: Mapped[str] = mapped_column(String(255))
+    source_code: Mapped[str] = mapped_column(Unicode(32), unique=True, index=True)  # e.g. S005
+    specialty: Mapped[str] = mapped_column(Unicode(64), index=True)                 # rheumatoid_arthritis
+    tier: Mapped[str] = mapped_column(Unicode(32))                                  # patient | clinical | tests | drug_label
+    title: Mapped[str] = mapped_column(Unicode(512))
+    publisher: Mapped[str] = mapped_column(Unicode(255))
     url: Mapped[str] = mapped_column(String(1024))
-    doc_type: Mapped[str] = mapped_column(String(64))
-    audience: Mapped[str] = mapped_column(String(32))
-    license_note: Mapped[str] = mapped_column(Text, default="")
+    doc_type: Mapped[str] = mapped_column(Unicode(64))
+    audience: Mapped[str] = mapped_column(Unicode(32))
+    license_note: Mapped[str] = mapped_column(UnicodeText, default="")
     reuse_policy: Mapped[ReusePolicy] = mapped_column(Enum(ReusePolicy))
     refresh_days: Mapped[int] = mapped_column(Integer, default=30)
     enabled: Mapped[bool] = mapped_column(default=True)
-    url_status: Mapped[str] = mapped_column(String(64), default="not-checked")
+    url_status: Mapped[str] = mapped_column(Unicode(64), default="not-checked")
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error: Mapped[str | None] = mapped_column(UnicodeText)
 
     documents: Mapped[list["KnowledgeDocument"]] = relationship(back_populates="source", cascade="all, delete-orphan")
 
@@ -301,17 +307,17 @@ class KnowledgeDocument(Base):
     url: Mapped[str] = mapped_column(String(1024), index=True)          # canonical citation URL
     version: Mapped[int] = mapped_column(Integer, default=1)
     is_current: Mapped[bool] = mapped_column(default=True, index=True)
-    title: Mapped[str] = mapped_column(String(512))
-    language: Mapped[str] = mapped_column(String(8), default="en")
-    publication_date: Mapped[str | None] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(Unicode(512))
+    language: Mapped[str] = mapped_column(Unicode(8), default="en")
+    publication_date: Mapped[str | None] = mapped_column(Unicode(32))
     content_hash: Mapped[str] = mapped_column(String(64), index=True)
-    content_markdown: Mapped[str] = mapped_column(Text)
+    content_markdown: Mapped[str] = mapped_column(UnicodeText)
     raw_uri: Mapped[str | None] = mapped_column(String(1024))           # preserved original (HTML/PDF/XML)
-    http_etag: Mapped[str | None] = mapped_column(String(255))
-    http_last_modified: Mapped[str | None] = mapped_column(String(64))
+    http_etag: Mapped[str | None] = mapped_column(Unicode(255))
+    http_last_modified: Mapped[str | None] = mapped_column(Unicode(64))
     extra: Mapped[dict] = mapped_column(JSON, default=dict)              # e.g. DailyMed setid, spl_version
     review_status: Mapped[ReviewStatus] = mapped_column(Enum(ReviewStatus), default=ReviewStatus.pending)
-    reviewed_by: Mapped[str | None] = mapped_column(String(255))
+    reviewed_by: Mapped[str | None] = mapped_column(Unicode(255))
     indexed_chunk_ids: Mapped[list] = mapped_column(JSON, default=list)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_crawled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -13,9 +13,11 @@ Egyptian Arabic, and is built to move to Microsoft Azure later.
 | Patient accounts, unique IDs (`PT-XXXXXXXX`), profiles, medical history | ✅ | `db/models.py`, `pages/3_Profile.py` |
 | General Medical Chat: follow-up questions, KB + trusted-web RAG, citations, specialist suggestion | ✅ | `graphs/chat.py` (`mode="general"`) |
 | RA Specialist Chat: RA knowledge base, labs-aware, guideline-first, patient-reported joint symptom map | ✅ | `graphs/chat.py` (`mode="ra"`), `ui.py` |
+| Lung Cancer Specialist Chat: lung KB (NCI PDQ, MedlinePlus, drug labels), explains pathology / biomarker / CT reports, symptom screening and handoff from General chat | ✅ | `graphs/chat.py` (`mode="lung"`), `pages/6_Lung_Cancer.py` |
+| Egyptian medicine brand names (Cataflam, كتافلام, Tagrisso…) recognised and mapped to the generic name (list not yet pharmacist-checked) | ✅ | `brands.py`, `data/egypt_brands.json` |
 | Session memory (per conversation) and long-term patient memory (distilled facts) | ✅ | `memory.py`, `persist` node |
 | Emergency escalation (fixed phrases EN/AR/Egyptian + the routing model; warning first, then the chat goes on) | ✅ | `safety.py` |
-| Patient document uploads (RA chat only, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
+| Patient document uploads (RA and lung cancer chats, linked to the signed-in patient) → local disk or Azure Blob | ✅ | `ui.py`, `documents/storage.py` |
 | Automatic type detection: lab report, written radiology report, scan image, other | ✅ | `documents/processing.py` |
 | Lab values matched to standard tests, checked and confirmed by the patient, kept as a time series | ✅ | `labs.py`, `pages/4_My_Results.py` |
 | Radiology report findings (erosions, synovitis, joint-space narrowing…) explained in plain words | ✅ | `documents/processing.py` |
@@ -63,10 +65,10 @@ The roadmap is in [docs/PLAN.md](docs/PLAN.md).
 python -m venv .venv && .venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 copy .env.example .env                                 # fill in LLM keys
-docker compose up -d db                                # optional: Postgres (otherwise SQLite)
+docker compose up -d db                                # optional: Postgres (otherwise SQLite; Azure SQL: see below)
 python scripts/init_db.py
 python scripts/seed_demo.py                            # demo patient, doctor, admin → .demo_credentials
-python scripts/kb_refresh.py --all                     # fetch + index the RA knowledge base (a few minutes)
+python scripts/kb_refresh.py --all                     # fetch + index the RA and lung cancer knowledge bases
 python scripts/kb_review.py list                       # then approve 'verify' sources (or use the admin page)
 python scripts/ingest.py ra general                    # optional: manually downloaded files in data/knowledge/
 streamlit run app.py
@@ -76,6 +78,49 @@ streamlit run app.py
 **Knowledge Base (Admin)** in the app (sign in as `admin@demo.test`).
 
 Tests (no API keys or network needed: the LLM, the websites and the vector store are faked): `pytest`
+
+Evaluation (real model calls): `python scripts/eval_run.py` scores routing, search and cited claims, and
+`python scripts/eval_versus.py` compares MedAssist with plain GPT on the same questions (emergencies missed,
+false alarms, key facts, overstepping, the same answer in every language). See [data/eval/README.md](data/eval/README.md).
+
+## Azure SQL Database
+
+The app picks its database from `.env`: Azure SQL when `AZURE_SQL_SERVER` is set, otherwise `DATABASE_URL`
+(Postgres), otherwise a local SQLite file. Tests always use SQLite.
+
+**1. Create the database** (Azure portal → *SQL databases* → *Create*):
+
+- Server: *Create new*, a unique name (→ `<name>.database.windows.net`), the same region as the other services.
+  Authentication method: **Use SQL authentication**, with a server admin login and a strong password.
+- Database name: `medassist`. Compute: *General Purpose – Serverless* is the cheapest to start with (it pauses when
+  idle; the first page load after a pause can take up to a minute while it resumes).
+- Networking: *Public endpoint*. Turn on **Allow Azure services and resources to access this server** (for the app
+  on Azure) and **Add current client IP address** (for your machine).
+
+**2. Create a login for the app** instead of using the server admin. In the portal open the database →
+*Query editor*, sign in as the admin, and run (choose your own password):
+
+```sql
+CREATE USER medassist_app WITH PASSWORD = '<strong password>';
+ALTER ROLE db_ddladmin ADD MEMBER medassist_app;   -- lets init_db.py create and update the tables
+ALTER ROLE db_datareader ADD MEMBER medassist_app;
+ALTER ROLE db_datawriter ADD MEMBER medassist_app;
+```
+
+**3. Install the ODBC driver** on your machine: *Microsoft ODBC Driver 18 for SQL Server* (17 also works). The Docker
+image already has it.
+
+**4. Fill in `.env`** (`AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE`, `AZURE_SQL_USER`, `AZURE_SQL_PASSWORD`; see
+`.env.example`), then:
+
+```bash
+python scripts/check_env.py --ping   # "Database  Azure SQL (...)" and "connected"
+python scripts/init_db.py            # creates the tables
+python scripts/seed_demo.py          # optional demo accounts
+python scripts/kb_refresh.py --all   # the knowledge-base registry lives in the database too
+```
+
+Text columns are `NVARCHAR` on SQL Server, so Arabic is stored as written.
 
 ## RA knowledge base (curated sources)
 
@@ -110,11 +155,49 @@ Not crawlable automatically (disabled in the CSV; add them manually if the licen
 S013 ACR 2021 guideline and S014 EULAR 2022 (the publishers block bots), and S015 StatPearls (NCBI serves a CAPTCHA).
 Download the PDFs into `data/knowledge/ra/`, describe them in `sources.json`, then run `python scripts/ingest.py ra`.
 
+## Lung cancer specialist chat
+
+A third chat, next to General and RA, at **Lung Cancer Specialist** (`pages/6_Lung_Cancer.py`, `mode="lung"`).
+
+- **Who reaches it.** The triage step has two more routes (kept out of `ROUTES`, so the routing eval set and
+  Model B's training data are unchanged):
+  - `lung`: the patient has lung cancer, is being investigated for it (nodule, mass, biopsy, PET), is in treatment,
+    or shares their own report. General chat answers with a handoff card, once per conversation and specialty.
+  - `lung_possible`: their own suspicious chest symptoms (cough of 3+ weeks especially in smokers, blood-streaked
+    sputum, hoarseness, recurring chest infections, weight loss with chest symptoms). General chat asks up to two
+    screening questions and advises seeing a doctor soon; it never says "cancer" first.
+- **Reports.** Files sent with the + button are saved to the patient's records. Their text (pathology, biomarker
+  such as EGFR / ALK / PD-L1, CT reports) is given to the model to explain in plain words; it does not stage the
+  cancer, estimate prognosis, or read scan images.
+- **Safety.** Fever or shivering during chemotherapy is a fixed emergency phrase (`cancer_treatment` in
+  `safety.py`, EN and Arabic); the triage prompt also treats large haemoptysis, face/neck swelling with
+  breathlessness, cord compression signs and severe immunotherapy side effects as emergencies.
+- **Knowledge base.** [data/sources/lung_cancer_sources.csv](data/sources/lung_cancer_sources.csv): NCI PDQ
+  patient pages, MedlinePlus, CDC, NCI side-effect pages and DailyMed labels (ingest), NHS (after review),
+  American Cancer Society, Cancer Research UK and NCCN patient guidelines (link only). It is indexed into its own
+  collection (`lung_cancer_kb` / `<prefix>-lung-kb`). `kb_refresh.py` now reads every `data/sources/*_sources.csv`;
+  `--registry` limits it to one file. Source codes must be unique across files (RA uses `S…`, lung `L…`).
+
+## Egyptian medicine brand names
+
+Patients name the box ("كتافلام", "Brufen", "تاجريسو"). [data/egypt_brands.json](data/egypt_brands.json) maps each
+brand (Latin and Arabic spellings) to its generic name. `brands.py` finds them in the message (whole words; the
+longest name wins, so "Depo-Medrol" is not also "Medrol") and:
+
+- adds the generic name to the triage hints, so the search uses it;
+- tells the answer writer to name both, to say the generic is what the brand *usually* contains, and to suggest
+  confirming with the pharmacist;
+- annotates the profile's current medicines ("Humira 40 mg (usually adalimumab)").
+
+**The list is a seed, not checked against the Egyptian Drug Authority register.** Every entry has
+`"verified": false`, and the hint says so. A pharmacist should check each entry and set `"verified": true`. Add
+brands by editing the JSON; no code change is needed.
+
 ## Project layout
 
 ```
-app.py                     Streamlit login / home
-pages/                     General chat, RA chat, profile, report, hospitals, doctor portal, knowledge base
+app.py                     Streamlit entry point: sidebar navigation (pages grouped into sections)
+pages/                     home (0_Home.py), general chat, RA and lung cancer chats, profile, results, report, hospitals, knowledge base
 src/medassist/
   config.py                Settings (.env)
   db/                      SQLAlchemy models, session, repository
@@ -235,7 +318,7 @@ customEvents | where name == "chat_turn"
 |---|---|
 | Streamlit on localhost | Azure Container Apps / App Service (+ a Container Apps Job for `kb_refresh.py`) |
 | Local auth (PBKDF2) | Microsoft Entra ID (patients: Entra External ID) |
-| Postgres in Docker / SQLite | Azure Database for PostgreSQL Flexible Server |
+| Postgres in Docker / SQLite | Azure SQL Database (supported, see [Azure SQL Database](#azure-sql-database)) |
 | `.env` secrets | Azure Key Vault + managed identity |
 | Langfuse Cloud | Self-hosted Langfuse on Azure (data residency) |
 

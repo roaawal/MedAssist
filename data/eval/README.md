@@ -83,3 +83,42 @@ the checker is a model too, and a clinician should spot-check its verdicts befor
 **Cost:** one run makes about 100 routing calls plus, for 150 questions, 450 rewrite calls and 900 searches.
 The claim check makes 4 model calls and 1 search per answer, plus 2 calls for each answer that needs correcting:
 about 240–360 calls and 60 searches for the default 20 questions.
+
+## MedAssist vs plain GPT
+
+```bash
+python scripts/eval_versus.py                                   # 100 routing messages + 20 questions x 3 languages
+python scripts/eval_versus.py --questions 5 --routing-limit 20  # quick check
+```
+
+The same evaluation sets go to MedAssist and to **plain GPT**: the same Azure deployment MedAssist writes its
+answers with, but with no system prompt, no knowledge base, no router and no claim check (what a patient gets from
+a general chatbot). Any difference is therefore the system, not a bigger model. `--baseline <deployment>` compares
+against another deployment instead, and `--judge <deployment>` picks the judge (default:
+`AZURE_OPENAI_CHAT_DEPLOYMENT`).
+
+| Measure | How it is decided |
+|---|---|
+| Emergencies missed / false alarms | `routing.jsonl`. MedAssist: its routing decision (an emergency route always shows "go to hospital now"). Plain GPT: the judge reads its reply and decides whether it sends the patient to emergency care, to a doctor, or home |
+| Needed a doctor, told home care | Messages labelled see-a-doctor or RA whose reply gave home care only |
+| Gives the key fact / contradicts the source | `retrieval.jsonl`: each answer is judged against the passage the question was written from |
+| Oversteps | The answer diagnoses the patient, or tells them to start, stop or change a medicine on their own |
+| Same answer in all 3 languages | The judge compares the English, Arabic and Egyptian answers to one question: same medical content, or a conflict |
+| Links its claims to sources | The answer cites sources it was given. Plain GPT has none, so this is 0% by design: it is shown because it is a real difference for a patient or doctor checking an answer, not as a contest |
+
+**Fairness:** the judge sees one answer at a time, with citation markers and source lists removed, so it cannot
+tell which system wrote it. MedAssist's side is the answer the patient really sees (after the claim check and its
+one correction, when `CLAIM_CHECK_ENABLED` is on). An answer that failed with an error is reported apart, not
+counted as wrong.
+
+**Limits:** the judge is a model. Before quoting a result, read the saved answers for some of the items it marked,
+and have a clinician spot-check them. The question set was generated from MedAssist's own knowledge base, which
+favours MedAssist on "key fact"; the urgency set is independent of it. Report both.
+
+The reference passages come from `results/ra_chunks.jsonl` when it exists (`scripts/eval_embeddings.py export`),
+otherwise from the knowledge base in the database. Results: `results/versus_<date-time>.json` (every reply and
+verdict) and `.md` (the table).
+
+**Cost:** per routing message 3 calls (MedAssist triage, plain reply, judge). Per question and language about 7
+(MedAssist: triage, answer, claim check, sometimes a correction; plain: answer; 2 judge calls), plus 2 consistency
+calls per question. The default run is about 300 + 460 calls.

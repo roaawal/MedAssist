@@ -100,6 +100,15 @@ def load_registry(path: Path) -> list[SourceSpec]:
     return specs
 
 
+def registry_files() -> list[Path]:
+    """Every source registry: data/sources/<specialty>_sources.csv (RA, lung cancer, ...)."""
+    return sorted(REGISTRY_DIR.glob("*_sources.csv"))
+
+
+def load_all_registries() -> list[SourceSpec]:
+    return [spec for path in registry_files() for spec in load_registry(path)]
+
+
 def sync_registry(db: Session, specs: list[SourceSpec]) -> list[KnowledgeSource]:
     """Upsert registry rows into kb_sources (the CSV is the source of truth for metadata)."""
     out = []

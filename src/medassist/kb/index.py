@@ -9,7 +9,7 @@ from medassist.kb.chunking import chunk_markdown
 from medassist.kb.conditions import applies_to_line
 from medassist.kb.topics import classify
 
-SPECIALTY_TO_KB = {"rheumatoid_arthritis": "ra"}
+SPECIALTY_TO_KB = {"rheumatoid_arthritis": "ra", "lung_cancer": "lung"}
 
 
 def kb_for(src: KnowledgeSource) -> str:

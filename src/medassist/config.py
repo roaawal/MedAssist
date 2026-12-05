@@ -15,6 +15,12 @@ class Settings(BaseSettings):
 
     # Database (SQLite fallback keeps the prototype runnable without Postgres)
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'medassist.db').as_posix()}"
+    # Azure SQL Database. When azure_sql_server is set it is used instead of database_url.
+    azure_sql_server: str = ""        # <name>.database.windows.net
+    azure_sql_database: str = ""
+    azure_sql_user: str = ""
+    azure_sql_password: str = ""
+    azure_sql_odbc_driver: str = ""   # empty → the newest "ODBC Driver NN for SQL Server" installed
 
     # LLM
     llm_temperature: float = 0.2
