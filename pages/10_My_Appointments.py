@@ -213,6 +213,48 @@ with session_scope() as db:
                                 )
                                 st.markdown(note.note)
 
+                with st.expander("Prescriptions", expanded=False):
+                    st.caption(
+                        "Medicines you prescribe for this visit. The patient sees them on their Doctor Report page. "
+                        "This is a record for the patient, not an electronic prescription sent to a pharmacy."
+                    )
+                    with st.form(f"prescription_{appt.id}", clear_on_submit=True):
+                        rx_name = st.text_input("Medicine", placeholder="e.g. Methotrexate (or the brand name)")
+                        rx_cols = st.columns(3)
+                        rx_dose = rx_cols[0].text_input("Dose", placeholder="e.g. 15 mg")
+                        rx_frequency = rx_cols[1].text_input("How often", placeholder="e.g. once a week")
+                        rx_duration = rx_cols[2].text_input("For how long", placeholder="e.g. 3 months")
+                        rx_instructions = st.text_area(
+                            "Instructions", placeholder="e.g. take with food; folic acid the next day"
+                        )
+                        add_rx = st.form_submit_button("Add prescription", type="primary")
+
+                    if add_rx:
+                        fields = [rx_name, rx_dose, rx_frequency, rx_duration]
+                        if not all(value.strip() for value in fields):
+                            st.error("Enter the medicine, dose, how often and for how long.")
+                        else:
+                            try:
+                                repo.add_prescription(
+                                    db, user.doctor_id, appt.patient_id, rx_name.strip(), rx_dose.strip(),
+                                    rx_frequency.strip(), rx_duration.strip(), rx_instructions.strip(),
+                                    appointment_id=appt.id,
+                                )
+                            except PermissionError as exc:
+                                st.error(str(exc))
+                            else:
+                                repo.audit(db, user.user_id, "prescription_added", appt.patient_id,
+                                           f"appointment_id={appt.id}")
+                                st.success(f"Prescription for {rx_name.strip()} saved.")
+                                rerun_after_commit = True
+
+                    visit_rx = [rx for rx in repo.list_prescriptions(db, user.doctor_id, appt.patient_id)
+                                if rx.appointment_id == appt.id]
+                    for rx in visit_rx:
+                        st.markdown(f"**{rx.medication_name}** · {rx.dose} · {rx.frequency} · {rx.duration}")
+                        if rx.instructions:
+                            st.caption(rx.instructions)
+
     if visible_count == 0 and appointments:
         st.info("No appointments are visible under your current patient-access permissions.")
 

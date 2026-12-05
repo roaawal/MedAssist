@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import streamlit as st  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
+from medassist import brands  # noqa: E402
 from medassist.db import repository as repo  # noqa: E402
 from medassist.db.models import ConsultationNote, Doctor, Role, User  # noqa: E402
 from medassist.db.session import session_scope  # noqa: E402
@@ -74,3 +75,22 @@ with session_scope() as db:
             )
             st.download_button("Download visit report (.md)", data=report_text, file_name=f"visit_report_{note.id}.md",
                                mime="text/markdown", key=f"patient_visit_report_download_{note.id}")
+
+
+# Medicines the patient's doctors prescribed (written on My Appointments).
+st.divider()
+st.subheader("Prescriptions from My Doctor")
+st.caption("Medicines your doctor prescribed at a visit. Ask your doctor or pharmacist if anything is unclear, "
+           "and do not change how you take a medicine without asking your doctor.")
+
+with session_scope() as db:
+    prescriptions = repo.patient_prescriptions(db, user.patient_id)
+    if not prescriptions:
+        st.info("Your doctor has not added any prescriptions yet.")
+    for rx, doctor_name, specialty in prescriptions:
+        with st.container(border=True):
+            medicine = brands.annotate([rx.medication_name])[0]  # "Cataflam (usually diclofenac)"
+            st.markdown(f"**{medicine}** · {rx.dose} · {rx.frequency} · {rx.duration}")
+            if rx.instructions:
+                st.write(rx.instructions)
+            st.caption(f"Dr. {doctor_name} · {specialty} · {rx.created_at:%Y-%m-%d}")

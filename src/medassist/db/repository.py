@@ -356,6 +356,18 @@ def list_prescriptions(s: Session, doctor_id: int, patient_id: int) -> list[Pres
     ).order_by(Prescription.created_at.desc())))
 
 
+def patient_prescriptions(s: Session, patient_id: int) -> list[tuple[Prescription, str, str]]:
+    """Every prescription written for this patient, newest first, as (prescription, doctor's name, specialty)."""
+    rows = s.execute(
+        select(Prescription, User.full_name, Doctor.specialty)
+        .join(Doctor, Doctor.id == Prescription.doctor_id)
+        .join(User, User.id == Doctor.user_id)
+        .where(Prescription.patient_id == patient_id)
+        .order_by(Prescription.created_at.desc())
+    ).all()
+    return [(rx, name, specialty) for rx, name, specialty in rows]
+
+
 def doctor_appointments(s: Session, doctor_id: int, statuses: list[str] | None = None) -> list[Appointment]:
     stmt = select(Appointment).where(Appointment.doctor_id == doctor_id)
     if statuses:
