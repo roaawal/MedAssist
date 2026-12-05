@@ -1,10 +1,7 @@
-# MedAssist — bilingual AI healthcare assistant (prototype)
+# MedAssist — bilingual AI healthcare assistant 
 
 Streamlit + LangGraph app for patients and doctors. It speaks English, Modern Standard Arabic and Egyptian Arabic,
 answers from curated medical sources with citations, and runs on Microsoft Azure services.
-
-> ⚠️ Prototype for research and education. It does not diagnose or prescribe. Before it handles real
-> patient data it needs a clinical-safety review, a privacy/regulatory review, and evaluated knowledge sources.
 
 **Contents:** [Architecture](#architecture) · [Features](#features) · [Navigation and roles](#navigation-and-roles) ·
 [Chat flow](#chat-flow) · [Specialist chats](#specialist-chats) · [Documents and lab results](#documents-and-lab-results) ·
