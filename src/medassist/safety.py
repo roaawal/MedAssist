@@ -91,14 +91,6 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
 
 _COMPILED = {k: [re.compile(p, re.IGNORECASE) for p in v] for k, v in EMERGENCY_PATTERNS.items()}
 
-RA_SIGNAL_PATTERNS = [
-    r"morning stiffness", r"stiff(ness)? (in|of) (my )?(hands|fingers|wrists)", r"swollen (finger|knuckle|wrist|joint)s?",
-    r"both (hands|wrists|sides)", r"symmetric(al)? joint", r"rheumatoid", r"anti-?ccp", r"\brf\b", r"rheumatoid factor",
-    r"methotrexate", r"تيبس (الصبح|صباحي|الصباح)", r"(تورم|ورم) (في )?(المفاصل|صوابعي|أصابعي|رسغي)",
-    r"(ال)?روماتويد", r"(ال)?روماتيزم", r"مفاصل (ايدي|إيدي|اليدين) (بتوجعني|وارمة)",
-]
-_RA_COMPILED = [re.compile(p, re.IGNORECASE) for p in RA_SIGNAL_PATTERNS]
-
 # Symptoms only (no disease, test or medicine names), so a knowledge question such as "what is rheumatoid
 # factor?" is never sent to the RA chat by the keyword fallback.
 RA_SYMPTOM_PATTERNS = [
@@ -137,11 +129,6 @@ def _affirmed(pattern: re.Pattern, text: str) -> bool:
 def screen_emergency(text: str) -> SafetyResult:
     cats = [cat for cat, pats in _COMPILED.items() if any(_affirmed(p, text) for p in pats)]
     return SafetyResult(is_emergency=bool(cats), categories=cats)
-
-
-def ra_signal_score(text: str) -> int:
-    """Number of distinct RA-suggestive cues in the text (used to suggest the RA specialist chat)."""
-    return sum(1 for p in _RA_COMPILED if p.search(text))
 
 
 def ra_symptom_score(text: str) -> int:

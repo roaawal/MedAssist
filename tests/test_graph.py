@@ -239,13 +239,13 @@ def test_ra_chat_answers_ra_and_never_hands_off(monkeypatch):
 
 def test_handoff_opens_an_ra_conversation_with_the_summary(patient):
     pid, _, _ = patient
-    new_id = chat.open_ra_conversation(pid, "Stiff, swollen fingers on both hands for 2 months.", "en")
+    new_id = chat.open_specialist_conversation("ra", pid, "Stiff, swollen fingers on both hands for 2 months.", "en")
     with session_scope() as db:
         conv = db.get(chat.Conversation, new_id)
         assert conv.chat_type == ChatType.ra and conv.patient_id == pid
         first = repo.recent_messages(db, new_id, 5)[0]
         assert first.role == "assistant" and "Stiff, swollen fingers" in first.content
-    arabic_id = chat.open_ra_conversation(pid, "", "ar")
+    arabic_id = chat.open_specialist_conversation("ra", pid, "", "ar")
     with session_scope() as db:
         assert "الروماتويد" in repo.recent_messages(db, arabic_id, 5)[0].content
 
@@ -266,7 +266,7 @@ def test_ra_chat_opens_in_the_patients_language_even_if_the_summary_is_not(patie
     pid, _, _ = patient
     summary = ("ألم وتورم في مفاصل الأصابع في كلتا اليدين" if language == "en"
                else "Swollen finger joints on both hands")
-    new_id = chat.open_ra_conversation(pid, summary, "en", language=language)
+    new_id = chat.open_specialist_conversation("ra", pid, summary, "en", language=language)
     with session_scope() as db:
         first = repo.recent_messages(db, new_id, 5)[0]
         assert expected in first.content and first.language == ("en" if language == "en" else "ar")

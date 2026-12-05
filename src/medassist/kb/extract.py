@@ -69,20 +69,3 @@ def find_links(html: str, base_url: str, pattern: str) -> list[str]:
             seen.add(url)
             out.append(url)
     return out
-
-
-def split_sections(markdown: str) -> list[tuple[str, str]]:
-    """Split on Markdown headings → [(heading, body)]. Text before the first heading gets heading ''."""
-    sections: list[tuple[str, str]] = []
-    heading, buf = "", []
-    for line in markdown.splitlines():
-        m = re.match(r"^#{1,4}\s+(.*)", line)
-        if m:
-            if "".join(buf).strip():
-                sections.append((heading, "\n".join(buf).strip()))
-            heading, buf = m.group(1).strip(), []
-        else:
-            buf.append(line)
-    if "".join(buf).strip():
-        sections.append((heading, "\n".join(buf).strip()))
-    return sections

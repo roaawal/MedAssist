@@ -3,6 +3,7 @@
 No network: a fake fetcher serves canned pages; an in-memory vector store with fake embeddings stands in
 for Chroma / Azure AI Search.
 """
+import re
 import itertools
 
 import pytest
@@ -13,7 +14,7 @@ from sqlalchemy import select
 from medassist.db.models import KnowledgeDocument, KnowledgeSource, ReusePolicy, ReviewStatus
 from medassist.db.session import init_db, session_scope
 from medassist.kb import dailymed
-from medassist.kb.extract import find_links, split_sections
+from medassist.kb.extract import find_links
 from medassist.kb.fetch import FetchResult
 from medassist.kb.pipeline import approve, is_due, refresh_source
 from medassist.kb.registry import REGISTRY_DIR, SourceSpec, load_registry, sync_registry
@@ -288,7 +289,7 @@ def test_dailymed_brand_preference_and_label_switch(vs):
 
 def test_dailymed_label_sections():
     md = dailymed.label_to_markdown(SPL)
-    heads = [h for h, _ in split_sections(md)]
+    heads = re.findall(r"^#{1,4}\s+(.*)$", md, re.M)
     assert heads == ["Boxed Warning", "1 Indications And Usage", "6 Adverse Reactions"]  # pharmacology dropped
     assert classify("Boxed Warning", "", "drug_label") == "medication_safety"
     assert classify("1 Indications And Usage", "", "drug_label") == "medications"
