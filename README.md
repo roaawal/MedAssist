@@ -7,7 +7,7 @@ answers from curated medical sources with citations, and runs on Microsoft Azure
 [Chat flow](#chat-flow) · [Specialist chats](#specialist-chats) · [Documents and lab results](#documents-and-lab-results) ·
 [Appointments and doctor access](#appointments-and-doctor-access) · [Knowledge base](#knowledge-base) ·
 [Quick start](#quick-start) · [Run in Docker](#run-in-docker) · [Azure SQL Database](#azure-sql-database) ·
-[Azure services](#azure-services) · [Project layout](#project-layout) · [Future work](#future-work)
+[Azure services](#azure-services) · [Future work](#future-work)
 
 ## Architecture
 
@@ -477,8 +477,6 @@ customEvents | where name == "chat_turn"
 **Privacy.** Telemetry never contains message text, document contents, names, emails or patient codes. Blob names are
 random IDs, and hospital-search calls (which carry the place a patient typed) are left out of dependency tracking.
 Prompts and answers reach Langfuse only when `LANGFUSE_CAPTURE_CONTENT=true`; otherwise they are sent as `[redacted]`.
-
-```
 
 ## Future work
 
