@@ -42,7 +42,7 @@ from medassist.db import repository as repo
 from medassist.db.models import ChatType, Conversation, KnowledgeSource, ReusePolicy
 from medassist.db.session import session_scope
 from medassist.graphs.prompts import (
-    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, LUNG_MODE_PROMPT, LUNG_SCREENING_PROMPT, MODEL_B_PROMPT,
+    EMERGENCY_FOLLOWUP_PROMPT, GENERAL_MODE_PROMPT, LUNG_MODE_PROMPT, LUNG_SCREENING_PROMPT,
     RA_CUE_LABELS, RA_MODE_PROMPT, RA_SCREENING_PROMPT, SEE_DOCTOR_PROMPT, SMALL_TALK, SMALL_TALK_PROMPT,
     TRIAGE_PROMPT, TRIAGE_ROUTES,
 )
@@ -236,12 +236,10 @@ def _content_filtered(exc: Exception) -> bool:
     return getattr(exc, "code", None) == "content_filter" or "content management policy" in str(exc)
 
 
-def triage_messages(question: str, history: list[dict], prior: list[str],
-                    short: bool = False) -> tuple[list[BaseMessage], str]:
-    """(messages for the triage model, term hints). Also builds Model B's training inputs, so both see the same.
-    short=True: Model B's short instructions (MODEL_B_PROMPT) instead of the full rules."""
+def triage_messages(question: str, history: list[dict], prior: list[str]) -> tuple[list[BaseMessage], str]:
+    """(messages for the triage model, term hints)."""
     hints = "\n".join(h for h in (colloquial.hint_block(question), brands.hint_block(question)) if h)
-    system = (MODEL_B_PROMPT if short else TRIAGE_PROMPT) + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
+    system = TRIAGE_PROMPT + f"\nCUES ALREADY NOTED: {', '.join(prior) or '(none)'}\n" + (
         f"\nTERM HINTS (everyday / Egyptian Arabic → medical English; use them):\n{hints}\n" if hints else "")
     return [SystemMessage(system), *_history_messages(history[-6:]), HumanMessage(question)], hints
 

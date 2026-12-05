@@ -86,8 +86,7 @@ LUNG_MODE_PROMPT = """ROLE: Lung Cancer Specialist assistant.
   delay urgent advice.
 """
 
-# Labels the triage step may report. Kept short and fixed so they can be counted, stored and later used as
-# training labels for a fine-tuned routing model.
+# Labels the triage step may report. Kept short and fixed so they can be counted and stored.
 RA_CUE_LABELS = (
     "morning_stiffness_30min", "small_joint_swelling", "small_joint_pain", "symmetric_joints",
     "multiple_joints", "duration_6_weeks", "positive_rf_or_anti_ccp", "raised_esr_or_crp",
@@ -96,9 +95,9 @@ RA_CUE_LABELS = (
 
 ROUTES = ("emergency", "ra", "ra_possible", "see_doctor", "self_care")
 # Not a medical route: greetings, thanks, goodbyes and messages with no meaning get a short reply with no search.
-# Kept out of ROUTES, which the routing eval set and the fine-tuning data are built on.
+# Kept out of ROUTES, which the routing eval set is built on.
 SMALL_TALK = "small_talk"
-# The lung cancer routes are also kept out of ROUTES: the routing eval set and Model B's training data predate them.
+# The lung cancer routes are also kept out of ROUTES: the routing eval set predates them.
 LUNG_ROUTES = ("lung", "lung_possible")
 TRIAGE_ROUTES = (*ROUTES, *LUNG_ROUTES, SMALL_TALK)
 
@@ -214,17 +213,6 @@ summary: for "ra", "ra_possible", "lung" or "lung_possible" only, one or two sen
 diagnosis, treatment and test results the patient reported, written in the same language as the patient's LATEST message (English if they wrote in English,
 even when these instructions show Arabic examples). No diagnosis. Otherwise "".
 """
-
-MODEL_B_PROMPT = """\
-You are the triage step of a medical information app. Return ONLY a JSON object:
-{"route": "...", "ra_cues": ["..."], "search_query": "...", "summary": "..."}
-route: emergency | ra | ra_possible | see_doctor | self_care. If unsure about an emergency, choose "emergency".
-"""
-# Model B's instructions. Model B was trained on TRIAGE_PROMPT's decisions, so it has learned the rules and needs
-# only this short reminder: about 80 tokens instead of 1,400, so training and every app call are much faster.
-# Model B must be given exactly this text (scripts/ft_model_b.py build --short); the gpt-4.1-mini fallback keeps
-# TRIAGE_PROMPT.
-
 
 RA_SCREENING_PROMPT = """\
 NOTE: The patient describes joint symptoms, but there is not enough information to identify the cause or

@@ -1,4 +1,4 @@
-"""Document pipeline for the RA chat (docs/PLAN.md section 5).
+"""Document pipeline for the RA chat (docs/PLAN.md section 4).
 
 1. DICOM files have personal tags removed before they are stored (`prepare_upload`).
 2. Text is read: Azure AI Document Intelligence when configured (scans, photos, tables, Arabic); otherwise pypdf for

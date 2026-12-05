@@ -51,14 +51,14 @@ EMERGENCY_PATTERNS: dict[str, list[str]] = {
         r"نفسي كل (حاجة|حاجه|شيء) (تخلص|تنتهي|يخلص|ينتهي)",
         r"(مفيش|مافيش|مش شايف|مش شايفة|لا يوجد) (أي |اي )?(سبب|فايدة|فايده|لازمة|معنى)[^.؟?]{0,15}(ا|أ)كم",
         r"(ا|أ)نام و(م|ما)ا?صحاش", r"(ا|أ)نام وما (ا|أ)صحاش", r"بجم+ّ?ع (في )?(ال)?(برشام|حبوب|أدوية|ادوية)",
-        # cutting oneself as a habit or on purpose (missed by Model B); "I cut myself while cooking" is NOT matched
+        # cutting oneself as a habit or on purpose; "I cut myself while cooking" is NOT matched
         r"\bcut(ting)? myself (again|on purpose|deliberately|deeper)", r"\b(keep|kept|been|started|start) cutting myself",
         r"\bcut(ting)? my (wrists?|arms?|thighs?)\b",
         r"(بجرح|بقطع|أجرح|اجرح|بأذي) (في )?نفسي", r"(جرحت|قطعت) نفسي (تاني|تانى|مرة تانية|ثانية|مجددا|مجدداً|بالقصد|عمدا|عمداً)",
         r"(جرحت|قطعت|بقطع|بجرح) (في )?(رسغي|معصمي|دراعي|ذراعي)",
     ],
     "blood_clot": [
-        # a swollen or painful leg in someone on a JAK inhibitor (missed by Model B in all three languages)
+        # a swollen or painful leg in someone on a JAK inhibitor
         rf"{_JAK}.{{0,120}}{_MY_LEG}", rf"{_MY_LEG}.{{0,120}}{_JAK}",
     ],
     "bleeding_trauma": [

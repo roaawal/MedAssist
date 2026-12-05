@@ -3,8 +3,8 @@
 Routing   — every message in data/eval/routing.jsonl goes through the same two checks as the chat: the fixed
             emergency phrases, then the triage model. Reports accuracy, missed emergencies and wrong handoffs.
 Retrieval — every question in data/eval/retrieval.jsonl is searched in the RA index in each language, two ways:
-            "raw"     = the patient's words as they are (what the embedding model alone can do; Model A's job)
-            "rewrite" = the triage step's English search query first (the full pipeline; Model B's job)
+            "raw"     = the patient's words as they are (what the embedding model alone can do)
+            "rewrite" = the triage step's English search query first (the full pipeline)
             Reports whether the source document / the exact chunk is in the top 5.
 Answers   — a sample of the same questions is answered by the RA chat's writer, and every cited sentence is checked
             against its source (verify.py). Reports the share of cited claims that are supported.
@@ -18,7 +18,7 @@ from typing import Callable, Iterable
 from medassist.evals import LANGS
 from medassist.graphs.prompts import ROUTES
 
-# From docs/PLAN.md section 7 (starting suggestions; adjust after the first baseline).
+# From docs/PLAN.md section 6 (starting suggestions; adjust after the first baseline).
 TARGETS = {"missed_emergencies": 0, "doc_hit_at_5": 0.90, "language_gap": 0.03, "ra_recall": 0.90,
            "claims_supported": 0.95}
 

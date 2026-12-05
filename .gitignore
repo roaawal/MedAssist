@@ -13,40 +13,13 @@ data/sources/files/
 # Evaluation run outputs (may quote patient-style test messages and model answers)
 data/eval/results/
 
-# Phase 5 generated training data (contains knowledge-base text; regenerate with scripts/ft_generate.py)
-data/finetuning/train_questions.jsonl
-data/finetuning/embedding_pairs.jsonl
-data/finetuning/query_pairs.jsonl
-data/finetuning/*.bak.jsonl
-
-# Trained models (large; copy them where needed, do not commit)
-models/
-data/finetuning/routing_messages.jsonl
-data/finetuning/routing_labels.jsonl
-
-# Kaggle upload bundle (holds knowledge-base text)
-kaggle_upload.zip
-
-# Copy of the project for Kaggle; holds knowledge-base text, never commit
-kaggle_upload/
-data/finetuning/kb_labels.jsonl
-data/finetuning/model_b_train.jsonl
-data/finetuning/model_b_dev.jsonl
-data/finetuning/model_b_short_train.jsonl
-data/finetuning/model_b_short_dev.jsonl
-kaggle_model_b_short/
-kaggle_model_b/
-kaggle_model_b*.zip
-data/finetuning/routing_test*.jsonl
-kaggle_model_b_short_v2/
-kaggle_model_b_short_v3/
-kaggle_model_b_short_v4/
-data/finetuning/chat_batches/
-data/finetuning/model_b_*.jsonl
-
-# Still being tested; kept out of version control for now
-ft_code.zip
-src/medassist/finetune/embed_train.py
-scripts/ft_train_embeddings.py
+# Fine-tuning work lives on the finetuning branch. Its local files (training data with knowledge-base text,
+# Kaggle bundles, trained models) must never be committed here.
+data/finetuning/
+src/medassist/finetune/
+scripts/ft_*.py
 tests/test_embed_train.py
+kaggle_*
+ft_code.zip
+models/
 docs/

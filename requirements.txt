@@ -36,8 +36,5 @@ python-dotenv>=1.0
 trafilatura>=2.0               # main-content extraction for knowledge-base web pages
 lxml_html_clean>=0.4         # lxml ≥5.2 split this out; justext (used by trafilatura) still imports it
 
-# Fine-tuning data (scripts/ft_generate.py)
-numpy>=1.26
-
 # Dev
 pytest>=8.3

@@ -1,7 +1,7 @@
 # Evaluation sets (Phase 2)
 
 These files measure the system, so every later change (prompts, fine-tuned models) can be compared against a
-fixed baseline. See `docs/PLAN.md`, sections 6 and 7.
+fixed baseline. See `docs/PLAN.md`, sections 5 and 6.
 
 | File | What it is | How it was made |
 |---|---|---|
@@ -42,7 +42,7 @@ edits are not lost.
 like a real patient. Fix or delete rows, then set `"reviewed": true` on the ones you approve.
 
 **Training data:** chunks used here are the test set. `held_out_chunk_ids()` in
-`src/medassist/evals/questions.py` returns them, and the training-data generator in Phase 5 must skip them.
+`src/medassist/evals/questions.py` returns them, so they can be kept out of any future training data.
 
 ## Running the evaluation
 
@@ -60,8 +60,8 @@ python scripts/eval_run.py
 | `--reviewed-only` | Only clinician-approved questions |
 
 **Retrieval is measured two ways:**
-- `raw`: the patient's own words go straight to search. This shows what the embedding model can do on its own, and is the number Model A (fine-tuned embeddings) should improve.
-- `rewrite`: the triage step turns the question into an English search query first. This is the real pipeline, and the number Model B should improve.
+- `raw`: the patient's own words go straight to search. This shows what the embedding model can do on its own.
+- `rewrite`: the triage step turns the question into an English search query first. This is the real pipeline.
 
 **Measures:** whether the right document, and the exact chunk, is in the top 5, per language; the gap between
 languages; routing accuracy; missed emergencies; RA recall; and wrong handoffs to the RA chat. If the routing
