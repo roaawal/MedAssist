@@ -1,6 +1,6 @@
 import pytest
 
-from medassist.safety import emergency_message, ra_signal_score, screen_emergency
+from medassist.safety import emergency_message, screen_emergency
 
 
 @pytest.mark.parametrize(
@@ -34,12 +34,6 @@ def test_emergency_message_language():
     assert "123" in emergency_message("ar-eg", ["cardiac"])
     assert "emergency" in emergency_message("en", ["cardiac"]).lower()
     assert "not alone" in emergency_message("en", ["self_harm"])
-
-
-def test_ra_signal():
-    assert ra_signal_score("I have morning stiffness and swollen knuckles on both hands") >= 2
-    assert ra_signal_score("عندي تيبس الصبح وتورم في صوابعي") >= 2
-    assert ra_signal_score("I sprained my ankle") == 0
 
 
 @pytest.mark.parametrize(

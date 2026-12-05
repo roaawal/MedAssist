@@ -363,9 +363,6 @@ streamlit run app.py
 - `streamlit run app.py` does **not** refresh the knowledge base: run `kb_refresh.py` on a schedule, or use the
   Knowledge Base page as admin.
 - **Tests**: `pytest` (no keys or network needed: the model, the websites and the vector store are faked).
-- **Evaluation** (real model calls): `python scripts/eval_run.py` scores routing, search and cited claims;
-  `python scripts/eval_versus.py` compares MedAssist with plain GPT on the same questions. See
-  [data/eval/README.md](data/eval/README.md).
 
 **Useful settings** (all in `.env.example`, all optional):
 
@@ -496,7 +493,7 @@ pages/
   3_Profile.py, 4_My_Results.py, 5_Doctor_Report.py, 6_Appointments.py, 7_Hospitals.py   Patient pages
   8_Clinical_AI_Chat.py, 10_My_Appointments.py, 11_My_Availability.py                      Doctor pages
   9_Knowledge_Base.py      Admin (full) and doctors (read-only)
-scripts/                   init_db, seed_demo, create_doctor, check_env, kb_refresh, kb_review, ingest, eval_run, eval_versus
+scripts/                   init_db, seed_demo, create_doctor, check_env, kb_refresh, kb_review, ingest
 src/medassist/
   config.py                Settings (.env)
   db/                      SQLAlchemy models, session, repository
@@ -516,12 +513,10 @@ src/medassist/
   labs.py, evidence.py, joint_map.py   Lab values, RA evidence summary, joint map
   geolocation.py           Browser location for the hospital search
   observability.py         Langfuse + Application Insights
-  evals/                   Evaluation set and scoring
 data/
   sources/                 Knowledge-base registries (RA, lung cancer)
   knowledge/               General KB files and manually added RA files + sources.json
   egypt_brands.json, colloquial_terms.json, glossary.json
-  eval/                    Evaluation questions and results
 Dockerfile, docker-compose.yml   App / refresh-job image; Postgres for local use
 ```
 

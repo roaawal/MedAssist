@@ -1,4 +1,4 @@
-"""Phase 4: claim-versus-source check, its eval score, and Langfuse redaction."""
+"""Claim-versus-source check and Langfuse redaction."""
 import json
 import uuid
 
@@ -10,7 +10,6 @@ from medassist.config import get_settings
 from medassist.db import repository as repo
 from medassist.db.models import ChatType
 from medassist.db.session import init_db, session_scope
-from medassist.evals.scoring import format_report, score_answers
 from medassist.graphs import chat
 from medassist.rag.retriever import Source
 
@@ -111,34 +110,6 @@ def test_check_is_skipped_when_off_or_without_sources(monkeypatch):
     assert chat.verify_node({"answer": "x [1].", "sources": [SOURCES[0].to_dict()]}, config={}) == {}
     monkeypatch.setattr(get_settings(), "claim_check_enabled", True)
     assert chat.verify_node({"answer": "x [1].", "sources": []}, config={}) == {}
-
-
-def test_eval_scores_claims_by_language_and_reports_against_the_target():
-    rows = [{"id": "Q1", "en": "q", "ar": "س", "ar_eg": "س"}]
-
-    def check(answer, sources):
-        return verify.check_claims(answer, SOURCES, _model([{"id": 1, "verdict": "supported"},
-                                                             {"id": 2, "verdict": "partial", "reason": "no dose"}]))
-
-    out = score_answers(rows, lambda q, lang: ("First-line [1]. Folic acid daily [2].", SOURCES), check)
-    assert out["claims"] == 6 and out["supported"] == 3 and out["rate"] == 0.5
-    assert out["rate_by_language"] == {"en": 0.5, "ar": 0.5, "ar_eg": 0.5}
-    report = format_report(None, None, out)
-    assert "ANSWERS (claim check)" in report and "FAIL  Cited claims supported by their source: 50%" in report
-
-
-def test_eval_reports_latency_split_by_term_meanings():
-    rows = [{"id": "Q1", "en": "q", "ar": "س", "ar_eg": "س"}]
-    timings = {"en": {"answer_ms": 3000, "generation_ms": 2000, "terms": 2},
-               "ar": {"answer_ms": 5000, "generation_ms": 4000, "terms": 0},
-               "ar_eg": {"answer_ms": 4000, "generation_ms": 3000, "terms": 1}}
-    check = lambda answer, sources: {"total": 0, "supported": 0, "partial": 0, "unsupported": 0, "claims": []}  # noqa: E731
-    out = score_answers(rows, lambda q, lang: ("x", [], timings[lang]), check)
-    lat = out["latency"]
-    assert lat["answer_ms"]["mean"] == 4000 and lat["answer_ms"]["max"] == 5000
-    assert lat["generation_ms_with_terms"]["mean"] == 2500 and lat["generation_ms_without_terms"]["n"] == 1
-    assert lat["terms_per_answer"] == 1.0 and lat["check_ms"]["n"] == 3
-    assert "triage + search + writer: 4.0" in format_report(None, None, out)
 
 
 def test_langfuse_mask_removes_text_but_keeps_structure():

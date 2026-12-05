@@ -10,8 +10,11 @@ __pycache__/
 # Manually downloaded publisher PDFs (copyrighted; keep out of version control)
 data/sources/files/
 
-# Evaluation run outputs (may quote patient-style test messages and model answers)
-data/eval/results/
+# Local evaluation files (may quote patient-style test messages and model answers)
+data/eval/
+
+# Claude Code settings for this machine (launch configs, permission rules)
+.claude/
 
 # Fine-tuning work lives on the finetuning branch. Its local files (training data with knowledge-base text,
 # Kaggle bundles, trained models) must never be committed here.

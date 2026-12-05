@@ -74,7 +74,6 @@ UI: dict[str, dict[str, str]] = {
     },
     "appointments": {"en": "Appointments", "ar": "المواعيد الطبية"},
     "appointments_desc": {"en": "Book and manage doctor appointments.", "ar": "احجز مواعيد الأطباء وتابعها."},
-    "doctor_portal_desc": {"en": "Search assigned patients and manage appointments.", "ar": "ابحث عن المرضى المعيّنين وأدر المواعيد."},
     "doctor_clinical_chat": {"en": "Clinical AI Chat", "ar": "المحادثة الطبية الذكية"},
     "doctor_clinical_chat_desc": {
         "en": "Ask about authorized patient cases, documents, reports, and medical evidence.",
@@ -106,10 +105,6 @@ UI: dict[str, dict[str, str]] = {
         "en": "Find nearby hospitals and emergency facilities.",
         "ar": "ابحث عن المستشفيات ومرافق الطوارئ القريبة.",
     },
-    "home_doctor_desc": {
-        "en": "Review assigned patient records and consultations.",
-        "ar": "راجع سجلات المرضى المعيّنين والاستشارات.",
-    },
     "home_kb_desc": {
         "en": "Manage trusted knowledge sources and review updates.",
         "ar": "أدر مصادر المعرفة الموثوقة وراجع التحديثات.",
@@ -117,10 +112,6 @@ UI: dict[str, dict[str, str]] = {
     "login_hint": {
         "en": "Sign in to continue to your private care space.",
         "ar": "سجّل الدخول للمتابعة إلى مساحتك الصحية الخاصة.",
-    },
-    "register_hint": {
-        "en": "Create a patient account to save your chats and health records.",
-        "ar": "أنشئ حساب مريض لحفظ محادثاتك وسجلاتك الصحية.",
     },
     "language": {"en": "Language", "ar": "اللغة"},
     "preferred_language": {"en": "Preferred language", "ar": "اللغة المفضلة"},
@@ -244,9 +235,7 @@ UI: dict[str, dict[str, str]] = {
     "sources": {"en": "Sources", "ar": "المصادر"},
     "also_stated_by": {"en": "Also stated by", "ar": "ورد أيضًا في"},
     "profile": {"en": "My Profile & History", "ar": "ملفي وتاريخي الطبي"},
-    "uploads": {"en": "Medical Documents", "ar": "المستندات الطبية"},
     "report": {"en": "Doctor Visit Report", "ar": "تقرير زيارة الطبيب"},
-    "glossary": {"en": "Medical Glossary", "ar": "قاموس المصطلحات الطبية"},
     "hospitals": {"en": "Nearby Hospitals", "ar": "المستشفيات القريبة"},
     "hospitals_intro": {
         "en": "Search for hospitals around a city or area. Results are sorted by distance and include available contact details.",
@@ -266,7 +255,6 @@ UI: dict[str, dict[str, str]] = {
         "ar": "كمّل في محادثة أخصائي الروماتويد. اللي وصفته هنا هيتنقل معاك.",
     },
     "handoff_continue": {"en": "Continue in the RA chat", "ar": "كمّل في محادثة الروماتويد"},
-    "handoff_title": {"en": "From the General chat", "ar": "من المحادثة العامة"},
     "hospitals_use_my_location": {"en": "Use my current location", "ar": "استخدم موقعي الحالي"},
     "hospitals_locating": {"en": "Waiting for location access…", "ar": "في انتظار السماح بالوصول للموقع…"},
     "hospitals_my_location": {"en": "your current location", "ar": "موقعك الحالي"},
@@ -284,8 +272,6 @@ UI: dict[str, dict[str, str]] = {
     "hospitals_search": {"en": "Find hospitals", "ar": "ابحث عن المستشفيات"},
     "hospitals_loading": {"en": "Searching Azure Maps…", "ar": "جارٍ البحث في خرائط Azure…"},
     "hospitals_location_required": {"en": "Enter a city or area to search.", "ar": "أدخل مدينة أو منطقة للبحث."},
-    "hospitals_search_area": {"en": "Search area", "ar": "منطقة البحث"},
-    "hospital_marker": {"en": "Hospital", "ar": "مستشفى"},
     "hospitals_not_found": {"en": "That place could not be found. Try a nearby city or a more specific area.", "ar": "لم نتمكن من العثور على هذا المكان. جرّب مدينة قريبة أو منطقة أكثر تحديدًا."},
     "hospitals_results": {"en": "Found {count} hospitals within {radius} km of {place}.", "ar": "تم العثور على {count} مستشفى ضمن {radius} كم من {place}."},
     "hospitals_no_results": {"en": "No hospitals were found in this radius. Try a larger search radius.", "ar": "لم يتم العثور على مستشفيات ضمن هذا النطاق. جرّب توسيع نطاق البحث."},

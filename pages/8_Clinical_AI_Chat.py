@@ -127,9 +127,6 @@ if prompt:
             # In "all authorized patients" mode, keep the entire authorized list
             # available and identify patients by exact name/code/email or record matches.
             for patient in authorized:
-                identity_text = (
-                    f"{patient.patient_code} {patient.id} {patient.user.full_name} {patient.user.email}"
-                ).casefold()
                 normalized_prompt = prompt.casefold()
                 identity_match = (
                     patient.patient_code.casefold() in normalized_prompt

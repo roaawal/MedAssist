@@ -30,10 +30,6 @@ def get_patient(s: Session, patient_id: int) -> Patient | None:
     return s.get(Patient, patient_id)
 
 
-def get_patient_by_code(s: Session, code: str) -> Patient | None:
-    return s.scalar(select(Patient).where(Patient.patient_code == code))
-
-
 def patient_profile_dict(p: Patient) -> dict:
     return {
         "patient_code": p.patient_code,
@@ -207,25 +203,6 @@ def audit(s: Session, actor_user_id: int, action: str, patient_id: int | None = 
 
 
 # ---------------- doctors: appointments, availability, notes, prescriptions (from commit 92dcc9a) ----------------
-def search_assigned_patients(s: Session, doctor_id: int, query: str) -> list[Patient]:
-    """Search only patients this doctor is authorized to access."""
-    from sqlalchemy import or_
-    term = (query or "").strip()
-    pattern = f"%{term}%" if term else None
-    return list(s.scalars(
-        select(Patient)
-        .join(DoctorPatientAssignment, DoctorPatientAssignment.patient_id == Patient.id)
-        .join(Patient.user)
-        .where(DoctorPatientAssignment.doctor_id == doctor_id)
-        .where(
-            or_(Patient.patient_code.ilike(pattern), User.full_name.ilike(pattern), User.email.ilike(pattern))
-            if pattern else True
-        )
-        .order_by(User.full_name.asc())
-        .limit(50)
-    ))
-
-
 def list_active_doctors(s: Session) -> list[Doctor]:
     return list(s.scalars(select(Doctor).join(Doctor.user).order_by(User.full_name.asc())))
 
@@ -244,7 +221,6 @@ def doctor_availability_rules(s: Session, doctor_id: int) -> list[DoctorAvailabi
 
 def add_doctor_availability(s: Session, doctor_id: int, weekday: int, start_time, end_time,
                             slot_minutes: int = 30) -> DoctorAvailability:
-    from datetime import datetime
     if weekday not in range(7) or start_time >= end_time:
         raise ValueError("Choose a valid weekday and an end time after the start time.")
     if slot_minutes != 30:
@@ -319,7 +295,6 @@ def available_doctor_slots(s: Session, doctor_id: int, day):
 
 
 def create_appointment(s: Session, patient_id: int, doctor_id: int, scheduled_at, reason: str) -> Appointment:
-    from datetime import timedelta
     # Lock the doctor row on SQL Server while checking and reserving a slot. This
     # serializes simultaneous bookings for the same doctor on supported databases.
     doctor = s.scalar(select(Doctor).where(Doctor.id == doctor_id).with_for_update())
@@ -418,19 +393,3 @@ def update_appointment_status(s: Session, appointment_id: int, doctor_id: int, s
         assign_patient(s, doctor, patient)
 
     return True
-
-
-def doctor_patient_overview(s: Session, patient_id: int) -> dict:
-    """Return a concise clinical overview; caller must authorize before calling."""
-    patient = get_patient(s, patient_id)
-    if not patient:
-        return {}
-    return {
-        "profile": patient_profile_dict(patient),
-        "history": list_history(s, patient_id),
-        "documents": list_documents(s, patient_id),
-        "reports": list_reports(s, patient_id),
-        "conversations": list_conversations(s, patient_id, ChatType.general)
-                        + list_conversations(s, patient_id, ChatType.ra),
-        "appointments": patient_appointments(s, patient_id),
-    }

@@ -409,7 +409,6 @@ def _further_reading(specialty: str = "rheumatoid_arthritis", limit: int = 4) ->
         return []
 
 
-
 def _user_message(question: str, images: list[dict] | None = None) -> HumanMessage:
     """Build a GPT-5 multimodal user message from the chat text and validated image payloads."""
     if not images:
@@ -570,7 +569,7 @@ _background_lock = threading.Lock()
 
 
 def wait_for_background(timeout: float | None = 60) -> None:
-    """Block until queued memory updates are done (tests, scripts and evals that read memory right after a turn)."""
+    """Block until queued memory updates are done (tests and scripts that read memory right after a turn)."""
     with _background_lock:
         jobs = list(_background_jobs)
     for job in jobs:
@@ -695,12 +694,6 @@ def open_specialist_conversation(mode: str, patient_id: int, summary: str, ui_la
         conv = repo.create_conversation(db, patient_id, ChatType(mode), title=title)
         repo.add_message(db, conv.id, "assistant", intro, language=lang, flags={"handoff_intro": True})
         return conv.id
-
-
-def open_ra_conversation(patient_id: int, summary: str, ui_lang: str = "en", language: str | None = None) -> int:
-    """The RA case of open_specialist_conversation (kept for existing callers)."""
-    return open_specialist_conversation("ra", patient_id, summary, ui_lang, language)
-
 
 
 def update_emergency_status(patient_id: int, conversation_id: int, status: str = "resolved") -> bool:
